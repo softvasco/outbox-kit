@@ -94,17 +94,16 @@ public sealed class RabbitMqTransport : IMessageTransport, IAsyncDisposable, IDi
         // closing waits for the broker as well, so it happens in the background
         _ = Task.Run(async () =>
         {
-            try
+            await using (channel)
             {
-                await channel.AbortAsync();
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                // the broker is the reason the channel is dropped, so it failing to close is expected
-            }
-            finally
-            {
-                channel.Dispose();
+                try
+                {
+                    await channel.AbortAsync();
+                }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    // the broker is the reason the channel is dropped, so it failing to close is expected
+                }
             }
         });
     }
