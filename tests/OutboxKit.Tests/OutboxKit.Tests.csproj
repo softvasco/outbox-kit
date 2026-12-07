@@ -8,6 +8,7 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
+    <PackageReference Include="Testcontainers.Kafka" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
@@ -17,6 +18,7 @@
     <ProjectReference Include="..\..\src\OutboxKit\OutboxKit.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.AzureServiceBus\OutboxKit.AzureServiceBus.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.EntityFrameworkCore\OutboxKit.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="..\..\src\OutboxKit.Kafka\OutboxKit.Kafka.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.RabbitMQ\OutboxKit.RabbitMQ.csproj" />
     <ProjectReference Include="..\OutboxKit.CrashHost\OutboxKit.CrashHost.csproj" />
   </ItemGroup>

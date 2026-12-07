@@ -1,5 +1,6 @@
 using System.Text;
 using OutboxKit.AzureServiceBus;
+using OutboxKit.Kafka;
 using OutboxKit.RabbitMQ;
 using OutboxKit.Transports;
 
@@ -114,4 +115,37 @@ public sealed class ServiceBusTransportContract(ServiceBusEmulator emulator) : T
 
         return received;
     }
+}
+
+public sealed class KafkaTransportContract(KafkaBroker broker) : TransportContract, IClassFixture<KafkaBroker>
+{
+    private static readonly TimeSpan ReceiveTimeout = TimeSpan.FromSeconds(15);
+
+    private string? _topic;
+
+    protected override async Task<IMessageTransport> CreateTransportAsync()
+    {
+        _topic = await broker.CreateTopicAsync();
+        return new KafkaTransport(broker.Options(_topic));
+    }
+
+    protected override Task<IMessageTransport> CreateTransportForMissingDestinationAsync() =>
+        Task.FromResult<IMessageTransport>(new KafkaTransport(broker.Options($"missing-{Guid.NewGuid():N}", sendTimeout: TimeSpan.FromSeconds(5))));
+
+    protected override Task<IReadOnlyList<ReceivedMessage>> ReceiveAsync(IReadOnlyCollection<Guid> ids, Guid? stopAfter = null)
+    {
+        var stop = stopAfter?.ToString();
+        var records = broker.Consume(_topic!, ids.Count, ReceiveTimeout, stop is null ? null : r => Id(r) == stop);
+        var wanted = ids.Select(id => id.ToString()).ToHashSet();
+
+        IReadOnlyList<ReceivedMessage> received = [.. records
+            .Where(r => wanted.Contains(Id(r)))
+            .Select(r => new ReceivedMessage(Id(r), Text(r, KafkaTransport.TypeHeader), r.Message.Value, r.Message.Key))];
+        return Task.FromResult(received);
+    }
+
+    private static string Id(Confluent.Kafka.ConsumeResult<string?, string> record) => Text(record, KafkaTransport.MessageIdHeader);
+
+    private static string Text(Confluent.Kafka.ConsumeResult<string?, string> record, string header) =>
+        Encoding.UTF8.GetString(record.Message.Headers.GetLastBytes(header));
 }
