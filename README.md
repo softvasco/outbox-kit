@@ -126,14 +126,14 @@ Each broker is its own package, so an app only restores the client it uses ([ADR
 
 | | In-memory | RabbitMQ | Azure Service Bus | Kafka |
 |---|---|---|---|---|
-| Package | `OutboxKit` | `OutboxKit.RabbitMQ` | `OutboxKit.AzureServiceBus` | planned ([#14](https://github.com/softvasco/outbox-kit/issues/14)) |
-| Client | none | RabbitMQ.Client 7 | Azure.Messaging.ServiceBus 7 | |
-| Outbox id | on the message | `MessageId` | `MessageId` | |
-| Type | on the message | `Type`, default routing key | `Subject` | |
-| Ordering key | on the message | `outbox-ordering-key` header | `outbox-ordering-key` property, optionally `SessionId` | |
-| Sent when | written to the channel | the broker confirms (mandatory publish) | the send call returns | |
-| Time limit | none | `ConfirmTimeout`, 10s | `SendTimeout`, 10s | |
-| Broker drops a resend | no | no | with duplicate detection on | |
+| Package | `OutboxKit` | `OutboxKit.RabbitMQ` | `OutboxKit.AzureServiceBus` | `OutboxKit.Kafka` |
+| Client | none | RabbitMQ.Client 7 | Azure.Messaging.ServiceBus 7 | Confluent.Kafka 2 |
+| Outbox id | on the message | `MessageId` | `MessageId` | `outbox-message-id` header |
+| Type | on the message | `Type`, default routing key | `Subject` | `outbox-type` header |
+| Ordering key | on the message | `outbox-ordering-key` header | `outbox-ordering-key` property, optionally `SessionId` | record key, so one partition |
+| Sent when | written to the channel | the broker confirms (mandatory publish) | the send call returns | all in-sync replicas ack |
+| Time limit | none | `ConfirmTimeout`, 10s | `SendTimeout`, 10s | `SendTimeout`, 10s |
+| Broker drops a resend | no | no | with duplicate detection on | only the producer's own retries |
 
 All of them pass the same contract tests, described in [CONTRIBUTING](CONTRIBUTING.md#adding-a-transport).
 
@@ -159,6 +159,20 @@ builder.Services.AddServiceBusTransport(o => o.EntityName = "orders");
 ```
 
 The outbox id goes out as `MessageId` and the registered type as `Subject`, so subscriptions can filter on it. Turn on duplicate detection on the queue or topic and the broker drops a message the relay sent twice inside the detection window, such as the resend after a send that timed out but had reached the broker. The consumer still needs the inbox for anything older than the window. The ordering key travels as an `outbox-ordering-key` application property. Set `OrderingKeyAsSessionId` and it's also the `SessionId`, which a session-enabled entity needs to hand one key's messages to one consumer in order; keys longer than the 128 characters a session id allows fail the send. The client retries on its own, so `SendTimeout` (10 seconds by default) caps the whole send, retries included, to keep it inside the claim.
+
+## Sending to Kafka
+
+`OutboxKit.Kafka` builds its own producer from the `ProducerConfig` you give it:
+
+```csharp
+builder.Services.AddKafkaTransport(o =>
+{
+    o.Producer.BootstrapServers = builder.Configuration.GetConnectionString("kafka");
+    o.Topic = _ => "orders";
+});
+```
+
+Unlike the other two it doesn't take a client from the container, because the settings that make it safe live in the producer: it always runs with idempotence on and `acks=all`, whatever the config says, so the producer's own retries can't write a record twice or reorder it ([ADR 8](docs/adr/0008-kafka-transport-owns-an-idempotent-producer.md)). The ordering key is the record key, so one key stays on one partition and keeps its order; the outbox id, the type and the content type go in headers. Topics aren't created on first send unless you set `AllowAutoCreateTopics`, so a wrong topic name fails the send and gets retried. `SendTimeout` (10 seconds by default) becomes the producer's message timeout, which caps a send with its retries.
 
 ## Handling a message once
 
@@ -269,7 +283,7 @@ Writing it found a bug: after the first publish timed out, the RabbitMQ client k
 - A relay that leases batches with `SKIP LOCKED` on PostgreSQL and `READPAST` on SQL Server, so several instances can run at once.
 - Retries with backoff, and a dead-letter state.
 - Ordering per key.
-- Transports behind one port: in-memory for tests, RabbitMQ and Azure Service Bus are in, Kafka is next.
+- Transports behind one port: in-memory for tests, RabbitMQ, Azure Service Bus and Kafka.
 - An inbox keyed by message id and consumer name, with its own cleanup, and a table to park poison messages and replay them.
 - The same contract tests run against both databases with Testcontainers.
 - Crash tests that kill a real process mid-dispatch.
