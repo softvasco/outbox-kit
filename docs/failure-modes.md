@@ -31,16 +31,16 @@ Every failure I know of along the path from saving a message to handling it, and
 
 | What fails | What happens | What you see |
 | --- | --- | --- |
-| The broker is down or refuses the send | The send throws, the message gets `attempts + 1`, `last_error` and a retry time of 1, 2, 4... seconds (capped at `MaxDelay`). The batch stops there, so later messages for the same key wait behind it | `Outbox dispatch failed` errors; rows with `attempts > 0` and `last_error` set |
+| The broker is down or refuses the send | The send throws, the message gets `attempts + 1`, `last_error` and a retry time of 1, 2, 4... seconds (capped at `MaxDelay`). The batch stops there, so later messages for the same key wait behind it | An `OutboxSendFailed` warning (event 1) with the message id, type, attempt and retry time, then `Outbox dispatch failed`; rows with `attempts > 0` and `last_error` set |
 | The broker is frozen (accepts the connection, never answers) | Each transport has a time limit (`ConfirmTimeout` on RabbitMQ, `SendTimeout` on Service Bus and Kafka, 10 seconds by default), so the send fails instead of hanging | Same as a refused send. The frozen-broker test pauses RabbitMQ to check this |
 | A send timed out but the broker did get the message | Counted as a failure and retried, so the broker gets it twice | A duplicate. Service Bus duplicate detection drops it inside its window; the inbox drops it otherwise |
 | RabbitMQ: no queue is bound for the routing key | Mandatory publish: the broker returns it, and that counts as a failed send | Retries and finally a dead letter, instead of a message silently dropped by the exchange |
 | RabbitMQ: a publish timed out and the channel is stuck | The transport drops the channel after a timeout and opens a new one on the next send | One failed send, then normal sends. Before this fix the relay stopped retrying until the broker came back |
 | Kafka: the topic doesn't exist | Topics aren't created on first send unless `AllowAutoCreateTopics` is set, so the send fails | Retries and finally a dead letter, with the topic in `last_error` |
 | Service Bus: an ordering key longer than 128 characters with `OrderingKeyAsSessionId` | The send fails, because a session id can't be that long | Retries and finally a dead letter |
-| A message fails `MaxAttempts` times (10 by default) | `dead_lettered_at` is set and it's never claimed again. Later messages for its key are no longer held behind it | A row with `dead_lettered_at` and `last_error`; the payload is still there to send again by hand ([ADR 3](adr/0003-retries-and-dead-letters-in-the-outbox-table.md)) |
+| A message fails `MaxAttempts` times (10 by default) | `dead_lettered_at` is set and it's never claimed again. Later messages for its key are no longer held behind it | An `OutboxMessageDeadLettered` error (event 2) with the message id and type, and a row with `dead_lettered_at` and `last_error`; the payload is still there to send again by hand ([ADR 3](adr/0003-retries-and-dead-letters-in-the-outbox-table.md)) |
 
-The one to watch is the dead letter with an ordering key. Once it's parked, the next message for the key goes out, so the consumer sees that key's messages with a gap. If the order matters more than progress, raise `MaxAttempts` and alert on `attempts`.
+The one to watch is the dead letter with an ordering key. Once it's parked, the next message for the key goes out, so the consumer sees that key's messages with a gap. If the order matters more than progress, raise `MaxAttempts` and alert on `attempts`, or on event 2 in the logs.
 
 ## The consumer
 
