@@ -1,3 +1,6 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 namespace OutboxKit.Tests.Dispatching;
@@ -143,6 +146,53 @@ public sealed class OutboxDispatcherTests
         Assert.Equal((message.Id, _time.GetUtcNow(), "broker unavailable"), Assert.Single(_store.DeadLettered));
         Assert.Empty(_store.Failed);
         Assert.Empty(_store.PendingIds);
+    }
+
+    [Fact]
+    public async Task A_failed_send_is_logged_with_the_message_and_when_it_is_tried_again()
+    {
+        var message = _store.Add();
+        _transport.FailOn(message, times: 1);
+        var logger = new FakeLogger<OutboxDispatcher>();
+        var dispatcher = new OutboxDispatcher(_store, _transport, _time, new OutboxRetryPolicy { FirstDelay = TimeSpan.FromSeconds(2) }, logger);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => dispatcher.DispatchBatchAsync(10, Claim, Token));
+
+        var entry = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal((LogLevel.Warning, "OutboxSendFailed"), (entry.Level, entry.Id.Name));
+        Assert.IsType<HttpRequestException>(entry.Exception);
+        Assert.Equal(message.Id.ToString(), entry.GetStructuredStateValue("MessageId"));
+        Assert.Equal(message.Type, entry.GetStructuredStateValue("MessageType"));
+        Assert.Equal("1", entry.GetStructuredStateValue("Attempt"));
+        Assert.Equal(_store.Failed[0].RetryAt.ToString(CultureInfo.InvariantCulture), entry.GetStructuredStateValue("RetryAt"));
+    }
+
+    [Fact]
+    public async Task A_dead_lettered_message_is_logged_as_an_error()
+    {
+        var message = _store.Add(attempts: 2);
+        _transport.FailOn(message);
+        var logger = new FakeLogger<OutboxDispatcher>();
+        var dispatcher = new OutboxDispatcher(_store, _transport, _time, new OutboxRetryPolicy { MaxAttempts = 3 }, logger);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => dispatcher.DispatchBatchAsync(10, Claim, Token));
+
+        var entry = Assert.Single(logger.Collector.GetSnapshot());
+        Assert.Equal((LogLevel.Error, "OutboxMessageDeadLettered"), (entry.Level, entry.Id.Name));
+        Assert.Equal(message.Id.ToString(), entry.GetStructuredStateValue("MessageId"));
+        Assert.Equal("3", entry.GetStructuredStateValue("Attempts"));
+    }
+
+    [Fact]
+    public async Task A_batch_that_goes_out_logs_nothing()
+    {
+        _store.Add();
+        var logger = new FakeLogger<OutboxDispatcher>();
+        var dispatcher = new OutboxDispatcher(_store, _transport, _time, logger: logger);
+
+        await dispatcher.DispatchBatchAsync(10, Claim, Token);
+
+        Assert.Empty(logger.Collector.GetSnapshot());
     }
 
     [Fact]
