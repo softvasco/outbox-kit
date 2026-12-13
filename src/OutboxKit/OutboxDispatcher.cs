@@ -1,14 +1,23 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace OutboxKit;
 
 /// <summary>Moves one batch of pending messages from the store to the transport.</summary>
-public sealed class OutboxDispatcher
+public sealed partial class OutboxDispatcher
 {
     private readonly IOutboxStore _store;
     private readonly IMessageTransport _transport;
     private readonly TimeProvider _timeProvider;
     private readonly OutboxRetryPolicy _retry;
+    private readonly ILogger _logger;
 
-    public OutboxDispatcher(IOutboxStore store, IMessageTransport transport, TimeProvider timeProvider, OutboxRetryPolicy? retry = null)
+    public OutboxDispatcher(
+        IOutboxStore store,
+        IMessageTransport transport,
+        TimeProvider timeProvider,
+        OutboxRetryPolicy? retry = null,
+        ILogger<OutboxDispatcher>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(transport);
@@ -20,6 +29,7 @@ public sealed class OutboxDispatcher
         _transport = transport;
         _timeProvider = timeProvider;
         _retry = retry;
+        _logger = logger ?? NullLogger<OutboxDispatcher>.Instance;
     }
 
     /// <summary>Claims a batch, sends it in order and returns how many messages went out. A failed send stops the batch.</summary>
@@ -67,10 +77,21 @@ public sealed class OutboxDispatcher
         if (_retry.IsExhausted(failedAttempts))
         {
             await _store.MarkDeadLetteredAsync(message, now, exception.Message, cancellationToken);
+            LogDeadLettered(exception, message.Id, message.Type, failedAttempts);
         }
         else
         {
-            await _store.MarkFailedAsync(message, now + _retry.DelayAfter(failedAttempts), exception.Message, cancellationToken);
+            var retryAt = now + _retry.DelayAfter(failedAttempts);
+            await _store.MarkFailedAsync(message, retryAt, exception.Message, cancellationToken);
+            LogSendFailed(exception, message.Id, message.Type, failedAttempts, retryAt);
         }
     }
+
+    [LoggerMessage(EventId = 1, EventName = "OutboxSendFailed", Level = LogLevel.Warning,
+        Message = "Sending outbox message {MessageId} ({MessageType}) failed on attempt {Attempt}; it is tried again at {RetryAt}.")]
+    private partial void LogSendFailed(Exception exception, Guid messageId, string messageType, int attempt, DateTimeOffset retryAt);
+
+    [LoggerMessage(EventId = 2, EventName = "OutboxMessageDeadLettered", Level = LogLevel.Error,
+        Message = "Outbox message {MessageId} ({MessageType}) was dead-lettered after {Attempts} failed sends.")]
+    private partial void LogDeadLettered(Exception exception, Guid messageId, string messageType, int attempts);
 }
