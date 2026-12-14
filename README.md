@@ -93,6 +93,12 @@ Messages with the same ordering key go out in the order they were saved. The cla
 
 A full batch is followed by the next one straight away; it only waits for the polling interval once the outbox is drained. A failed send stops the batch, so later messages for the same key don't overtake it, and the dispatcher logs a warning naming the message, its attempt and when it is tried again. The failed message waits 1, 2, 4... seconds (capped at `MaxDelay`) before any relay takes it again, and the rest of the batch goes out once its claim runs out. After `MaxAttempts` failed sends the message is dead-lettered: it stays in the table with `dead_lettered_at` and `last_error` set, is never claimed again, and is logged as an error (event 2, `OutboxMessageDeadLettered`), the one to alert on. [ADR 3](docs/adr/0003-retries-and-dead-letters-in-the-outbox-table.md) explains why that lives in the same table. A crash between the send and the update sends that message again, which is why the consumer side needs an inbox; [docs/delivery.md](docs/delivery.md) lists every case where a message can arrive twice. [docs/failure-modes.md](docs/failure-modes.md) goes through every failure from saving to handling and what the library does about it.
 
+To have the orchestrator restart a stuck relay, add the health check. It turns unhealthy when no batch has finished for `StalledAfter` (a minute by default). An empty outbox still finishes a batch on every poll, so going quiet means the store or the broker keeps failing:
+
+```csharp
+builder.Services.AddHealthChecks().AddOutboxDispatcher(failureStatus: HealthStatus.Degraded);
+```
+
 On a laptop, one relay sends about 500 to 700 messages a second through SQL Server once the batch is 10 or more; each message still has its own update, so bigger batches gain little. The numbers for both databases are in [docs/performance.md](docs/performance.md).
 
 ## Cleaning up

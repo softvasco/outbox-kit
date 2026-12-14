@@ -12,14 +12,19 @@ public sealed class OutboxDispatcherOptions
 
     public OutboxRetryPolicy Retry { get; set; } = new();
 
+    /// <summary>Time with no finished batch before the health check reports a stall.</summary>
+    public TimeSpan StalledAfter { get; set; } = TimeSpan.FromMinutes(1);
+
     internal bool IsValid =>
-        PollingInterval > TimeSpan.Zero && BatchSize >= 1 && ClaimDuration > TimeSpan.Zero && Retry is { IsValid: true };
+        PollingInterval > TimeSpan.Zero && BatchSize >= 1 && ClaimDuration > TimeSpan.Zero
+        && StalledAfter > TimeSpan.Zero && Retry is { IsValid: true };
 
     internal void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(PollingInterval, TimeSpan.Zero, nameof(PollingInterval));
         ArgumentOutOfRangeException.ThrowIfLessThan(BatchSize, 1, nameof(BatchSize));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ClaimDuration, TimeSpan.Zero, nameof(ClaimDuration));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(StalledAfter, TimeSpan.Zero, nameof(StalledAfter));
         ArgumentNullException.ThrowIfNull(Retry);
         Retry.Validate();
     }

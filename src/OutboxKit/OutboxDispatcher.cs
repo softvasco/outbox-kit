@@ -11,6 +11,7 @@ public sealed partial class OutboxDispatcher
     private readonly TimeProvider _timeProvider;
     private readonly OutboxRetryPolicy _retry;
     private readonly ILogger _logger;
+    private long _lastBatchTicks;
 
     public OutboxDispatcher(
         IOutboxStore store,
@@ -30,7 +31,11 @@ public sealed partial class OutboxDispatcher
         _timeProvider = timeProvider;
         _retry = retry;
         _logger = logger ?? NullLogger<OutboxDispatcher>.Instance;
+        _lastBatchTicks = timeProvider.GetUtcNow().UtcTicks;
     }
+
+    /// <summary>When a batch last finished with no failed send (start time until then).</summary>
+    public DateTimeOffset LastBatchCompletedAt => new(Volatile.Read(ref _lastBatchTicks), TimeSpan.Zero);
 
     /// <summary>Claims a batch, sends it in order and returns how many messages went out. A failed send stops the batch.</summary>
     public async Task<int> DispatchBatchAsync(int batchSize, TimeSpan claimDuration, CancellationToken cancellationToken)
@@ -67,6 +72,7 @@ public sealed partial class OutboxDispatcher
             sent++;
         }
 
+        Volatile.Write(ref _lastBatchTicks, _timeProvider.GetUtcNow().UtcTicks);
         return sent;
     }
 
