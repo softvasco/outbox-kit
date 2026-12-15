@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -56,12 +57,14 @@ public sealed partial class OutboxDispatcher
                 break;
             }
 
+            using var span = OutboxTracing.StartSend(message);
             try
             {
                 await _transport.SendAsync(message, cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
+                span?.SetStatus(ActivityStatusCode.Error, exception.Message);
                 // stopping on the first failure keeps later messages for the same key behind it
                 await RecordFailureAsync(message, exception, cancellationToken);
                 throw;

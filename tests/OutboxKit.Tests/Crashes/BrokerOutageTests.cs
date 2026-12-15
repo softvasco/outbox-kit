@@ -34,7 +34,7 @@ public sealed class BrokerOutageTests(PostgreSqlServer server) : IClassFixture<P
         await Execute($"""
             CREATE TABLE {_table} (
                 id uuid PRIMARY KEY, type varchar(256) NOT NULL, payload text NOT NULL, created_at timestamptz NOT NULL,
-                ordering_key varchar(256), claimed_until timestamptz, dispatched_at timestamptz,
+                ordering_key varchar(256), trace_parent varchar(55), claimed_until timestamptz, dispatched_at timestamptz,
                 attempts int NOT NULL DEFAULT 0, dead_lettered_at timestamptz, last_error text);
             """);
     }

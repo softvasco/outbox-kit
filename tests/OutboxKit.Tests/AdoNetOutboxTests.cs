@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Time.Testing;
 
@@ -26,7 +27,8 @@ public sealed class AdoNetOutboxTests : IAsyncLifetime
         await Execute("""
             CREATE TABLE orders (id INTEGER PRIMARY KEY);
             CREATE TABLE outbox_messages (
-                id BLOB PRIMARY KEY, type TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, ordering_key TEXT NULL);
+                id BLOB PRIMARY KEY, type TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, ordering_key TEXT NULL,
+                trace_parent TEXT NULL);
             """);
     }
 
@@ -68,6 +70,21 @@ public sealed class AdoNetOutboxTests : IAsyncLifetime
         }
 
         Assert.Equal(["orders.placed|{\"orderId\":7}|<null>"], await OutboxRows());
+    }
+
+    [Fact]
+    public async Task The_trace_parent_of_the_current_span_is_saved_with_the_message()
+    {
+        using var span = new Activity("place order").SetIdFormat(ActivityIdFormat.W3C).Start();
+        await using (var transaction = await _connection.BeginTransactionAsync(Token))
+        {
+            await _outbox.EnqueueAsync(new OrderPlaced(42), transaction, cancellationToken: Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var command = _connection.CreateCommand();
+        command.CommandText = "SELECT trace_parent FROM outbox_messages";
+        Assert.Equal(span.Id, await command.ExecuteScalarAsync(Token));
     }
 
     [Fact]

@@ -190,7 +190,9 @@ public abstract partial class OutboxStoreContract : IAsyncLifetime
     [Fact]
     public async Task The_message_comes_back_as_it_was_saved()
     {
-        var saved = new OutboxMessage(Guid.CreateVersion7(), "orders.placed", """{"id":42}""", Now, "order-42");
+        var saved = new OutboxMessage(
+            Guid.CreateVersion7(), "orders.placed", """{"id":42}""", Now, "order-42",
+            traceParent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
         await Insert(saved);
 
         var claimed = Assert.Single(await _store.ClaimAsync(10, Now, Now + Claim, Token));
@@ -259,13 +261,14 @@ public abstract partial class OutboxStoreContract : IAsyncLifetime
     private async Task Insert(OutboxMessage message)
     {
         await using var insert = DataSource.CreateCommand(
-            $"INSERT INTO {_table.Name} (id, type, payload, created_at, ordering_key) "
-            + "VALUES (@id, @type, @payload, @created_at, @ordering_key)");
+            $"INSERT INTO {_table.Name} (id, type, payload, created_at, ordering_key, trace_parent) "
+            + "VALUES (@id, @type, @payload, @created_at, @ordering_key, @trace_parent)");
         Parameter(insert, "@id", message.Id);
         Parameter(insert, "@type", message.Type);
         Parameter(insert, "@payload", message.Payload);
         Parameter(insert, "@created_at", message.CreatedAt);
         Parameter(insert, "@ordering_key", message.OrderingKey);
+        Parameter(insert, "@trace_parent", message.TraceParent);
         await insert.ExecuteNonQueryAsync(Token);
     }
 

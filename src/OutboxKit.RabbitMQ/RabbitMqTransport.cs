@@ -136,9 +136,20 @@ public sealed class RabbitMqTransport : IMessageTransport, IAsyncDisposable, IDi
             Timestamp = new AmqpTimestamp(message.CreatedAt.ToUnixTimeSeconds()),
         };
 
+        var headers = new Dictionary<string, object?>();
         if (message.OrderingKey is not null)
         {
-            properties.Headers = new Dictionary<string, object?> { [OrderingKeyHeader] = message.OrderingKey };
+            headers[OrderingKeyHeader] = message.OrderingKey;
+        }
+
+        if (OutboxTracing.TraceParentToSend(message) is { } traceParent)
+        {
+            headers[OutboxTracing.TraceParentHeader] = traceParent;
+        }
+
+        if (headers.Count > 0)
+        {
+            properties.Headers = headers;
         }
 
         return properties;

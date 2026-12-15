@@ -63,17 +63,27 @@ public sealed class KafkaTransport : IMessageTransport, IDisposable
         return config;
     }
 
-    private Message<string?, string> ToRecord(OutboxMessage message) => new()
+    private Message<string?, string> ToRecord(OutboxMessage message)
     {
-        Key = message.OrderingKey,
-        Value = message.Payload,
-        Timestamp = new Timestamp(message.CreatedAt),
-        Headers =
-        [
-            new Header(MessageIdHeader, Encoding.UTF8.GetBytes(message.Id.ToString())),
-            new Header(TypeHeader, Encoding.UTF8.GetBytes(message.Type)),
-            new Header(ContentTypeHeader, Encoding.UTF8.GetBytes(_options.ContentType)),
-            new Header(CreatedAtHeader, Encoding.UTF8.GetBytes(message.CreatedAt.ToString("O", CultureInfo.InvariantCulture))),
-        ],
-    };
+        var record = new Message<string?, string>
+        {
+            Key = message.OrderingKey,
+            Value = message.Payload,
+            Timestamp = new Timestamp(message.CreatedAt),
+            Headers =
+            [
+                new Header(MessageIdHeader, Encoding.UTF8.GetBytes(message.Id.ToString())),
+                new Header(TypeHeader, Encoding.UTF8.GetBytes(message.Type)),
+                new Header(ContentTypeHeader, Encoding.UTF8.GetBytes(_options.ContentType)),
+                new Header(CreatedAtHeader, Encoding.UTF8.GetBytes(message.CreatedAt.ToString("O", CultureInfo.InvariantCulture))),
+            ],
+        };
+
+        if (OutboxTracing.TraceParentToSend(message) is { } traceParent)
+        {
+            record.Headers.Add(OutboxTracing.TraceParentHeader, Encoding.UTF8.GetBytes(traceParent));
+        }
+
+        return record;
+    }
 }

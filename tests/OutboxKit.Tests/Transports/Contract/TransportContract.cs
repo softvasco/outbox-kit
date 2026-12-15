@@ -1,7 +1,7 @@
 namespace OutboxKit.Tests.Transports.Contract;
 
 /// <summary>What a consumer reads back, mapped out of the broker's own format.</summary>
-public sealed record ReceivedMessage(string Id, string Type, string Payload, string? OrderingKey);
+public sealed record ReceivedMessage(string Id, string Type, string Payload, string? OrderingKey, string? TraceParent = null);
 
 /// <summary>What every transport owes the dispatcher, run by each adapter.</summary>
 public abstract class TransportContract : IAsyncDisposable
@@ -25,6 +25,18 @@ public abstract class TransportContract : IAsyncDisposable
 
         var received = Assert.Single(await ReceiveAsync([message.Id]));
         Assert.Equal(new ReceivedMessage(message.Id.ToString(), "orders.placed", message.Payload, "order-42"), received);
+    }
+
+    [Fact]
+    public async Task A_message_carries_the_trace_context_of_the_span_that_saved_it()
+    {
+        const string savedBy = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        var transport = await TransportAsync();
+        var message = new OutboxMessage(Guid.CreateVersion7(), "orders.placed", "{}", Now, traceParent: savedBy);
+
+        await transport.SendAsync(message, Token);
+
+        Assert.Equal(savedBy, Assert.Single(await ReceiveAsync([message.Id])).TraceParent);
     }
 
     [Fact]

@@ -26,6 +26,6 @@ public sealed class PostgreSqlOutboxStore(DbDataSource dataSource, OutboxTable t
             ORDER BY created_at, id
             LIMIT @batch_size
             FOR UPDATE SKIP LOCKED)
-        RETURNING id, type, payload, created_at, ordering_key, attempts
+        RETURNING id, type, payload, created_at, ordering_key, attempts, trace_parent
         """;
 }

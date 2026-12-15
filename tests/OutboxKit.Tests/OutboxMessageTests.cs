@@ -27,6 +27,25 @@ public class OutboxMessageTests
     }
 
     [Fact]
+    public void Trace_parent_is_optional_and_kept_when_given()
+    {
+        const string traceParent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+
+        var without = new OutboxMessage(Guid.CreateVersion7(), "orders.placed", "{}", CreatedAt);
+        var with = new OutboxMessage(Guid.CreateVersion7(), "orders.placed", "{}", CreatedAt, traceParent: traceParent);
+
+        Assert.Null(without.TraceParent);
+        Assert.Equal(traceParent, with.TraceParent);
+    }
+
+    [Fact]
+    public void Rejects_a_trace_parent_longer_than_the_column()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => new OutboxMessage(Guid.CreateVersion7(), "orders.placed", "{}", CreatedAt, traceParent: new string('a', 56)));
+    }
+
+    [Fact]
     public void Rejects_an_empty_id()
     {
         Assert.Throws<ArgumentException>(() => new OutboxMessage(Guid.Empty, "orders.placed", "{}", CreatedAt));

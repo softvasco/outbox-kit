@@ -14,7 +14,7 @@ public sealed class OutboxModelBuilderExtensionsTests
         Assert.Equal(OutboxTable.DefaultName, entity.GetTableName());
         Assert.Null(entity.GetSchema());
         Assert.Equal(
-            ["attempts", "claimed_until", "created_at", "dead_lettered_at", "dispatched_at", "id", "last_error", "ordering_key", "payload", "type"],
+            ["attempts", "claimed_until", "created_at", "dead_lettered_at", "dispatched_at", "id", "last_error", "ordering_key", "payload", "trace_parent", "type"],
             entity.GetProperties().Select(p => p.GetColumnName()).Order());
     }
 

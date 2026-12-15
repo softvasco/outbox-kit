@@ -15,8 +15,8 @@ public sealed class AdoNetOutbox : IOutbox
 
         _factory = factory;
         // @name parameters work on both SqlClient and Npgsql
-        _insert = $"INSERT INTO {table.Name} (id, type, payload, created_at, ordering_key) "
-            + "VALUES (@id, @type, @payload, @created_at, @ordering_key)";
+        _insert = $"INSERT INTO {table.Name} (id, type, payload, created_at, ordering_key, trace_parent) "
+            + "VALUES (@id, @type, @payload, @created_at, @ordering_key, @trace_parent)";
     }
 
     public async Task<OutboxMessage> EnqueueAsync(
@@ -39,6 +39,7 @@ public sealed class AdoNetOutbox : IOutbox
         command.Add("@payload", outboxMessage.Payload);
         command.Add("@created_at", outboxMessage.CreatedAt);
         command.Add("@ordering_key", outboxMessage.OrderingKey);
+        command.Add("@trace_parent", outboxMessage.TraceParent);
 
         await command.ExecuteNonQueryAsync(cancellationToken);
         return outboxMessage;

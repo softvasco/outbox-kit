@@ -39,6 +39,7 @@ public sealed class PostgreSqlOutboxStoreTests(PostgreSqlServer server) : Outbox
             payload text NOT NULL,
             created_at timestamptz NOT NULL,
             ordering_key varchar(256),
+            trace_parent varchar(55),
             claimed_until timestamptz,
             dispatched_at timestamptz,
             attempts int NOT NULL DEFAULT 0,

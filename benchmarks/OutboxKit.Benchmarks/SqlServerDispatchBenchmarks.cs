@@ -47,6 +47,7 @@ public class SqlServerDispatchBenchmarks : DispatchBenchmarks
             payload nvarchar(max) NOT NULL,
             created_at datetimeoffset NOT NULL,
             ordering_key nvarchar(256),
+            trace_parent varchar(55),
             claimed_until datetimeoffset,
             dispatched_at datetimeoffset,
             attempts int NOT NULL DEFAULT 0,

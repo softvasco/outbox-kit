@@ -50,6 +50,12 @@ public sealed class ServiceBusTransport : IMessageTransport, IAsyncDisposable
             ContentType = _options.ContentType,
         };
 
+        // the SDK adds its own Diagnostic-Id only when its tracing is switched on, so this one is always there
+        if (OutboxTracing.TraceParentToSend(message) is { } traceParent)
+        {
+            outgoing.ApplicationProperties[OutboxTracing.TraceParentHeader] = traceParent;
+        }
+
         if (message.OrderingKey is null)
         {
             return outgoing;
