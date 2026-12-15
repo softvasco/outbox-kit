@@ -1,4 +1,6 @@
 using Npgsql;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 using OutboxKit;
 using OutboxKit.RabbitMQ;
 using OutboxKit.Sample.Contracts;
@@ -29,6 +31,11 @@ builder.Services.AddRabbitMqTransport(o => o.Exchange = Topology.Exchange);
 builder.Services.AddOutboxDispatcher(o => o.PollingInterval = TimeSpan.FromMilliseconds(500));
 builder.Services.AddHealthChecks().AddOutboxDispatcher();
 builder.Services.AddProblemDetails();
+
+// Aspire passes the OTLP endpoint in the environment, so traces show up in its dashboard
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(OutboxTracing.SourceName).AddAspNetCoreInstrumentation())
+    .UseOtlpExporter();
 
 var app = builder.Build();
 

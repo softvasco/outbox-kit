@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
+using OutboxKit;
 using OutboxKit.Sample.Contracts;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -29,6 +32,7 @@ internal sealed partial class OrdersConsumer(IConnection connection, InvoiceOrde
                 return;
             }
 
+            using var span = OutboxTracing.StartProcess(OrderPlaced.Name, messageId, TraceParent(delivery.BasicProperties));
             try
             {
                 var order = JsonSerializer.Deserialize<OrderPlaced>(delivery.Body.Span, JsonSerializerOptions.Web)
@@ -44,6 +48,7 @@ internal sealed partial class OrdersConsumer(IConnection connection, InvoiceOrde
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
+                span?.SetStatus(ActivityStatusCode.Error, exception.Message);
                 LogFailed(exception, messageId);
                 await channel.BasicNackAsync(delivery.DeliveryTag, multiple: false, requeue: true, stoppingToken);
             }
@@ -52,6 +57,12 @@ internal sealed partial class OrdersConsumer(IConnection connection, InvoiceOrde
         await channel.BasicConsumeAsync(Queue, autoAck: false, consumer, stoppingToken);
         await Task.Delay(Timeout.Infinite, stoppingToken);
     }
+
+    // RabbitMQ hands string headers back as bytes
+    private static string? TraceParent(IReadOnlyBasicProperties properties) =>
+        properties.Headers?.TryGetValue(OutboxTracing.TraceParentHeader, out var value) == true && value is byte[] bytes
+            ? Encoding.UTF8.GetString(bytes)
+            : null;
 
     [LoggerMessage(1, LogLevel.Information, "Message {MessageId} was already handled, skipped")]
     private partial void LogDuplicate(string messageId);

@@ -1,4 +1,7 @@
 using Npgsql;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
+using OutboxKit;
 using OutboxKit.Inbox;
 using OutboxKit.Sample.Billing;
 using RabbitMQ.Client;
@@ -20,6 +23,11 @@ builder.Services.AddSingleton<IInbox>(provider => new PostgreSqlInbox(new InboxT
 builder.Services.AddSingleton<InvoiceOrders>();
 builder.Services.AddHostedService<OrdersConsumer>();
 builder.Services.AddHealthChecks();
+
+// the consumer span joins the trace of the request that placed the order
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(OutboxTracing.SourceName).AddAspNetCoreInstrumentation())
+    .UseOtlpExporter();
 
 var app = builder.Build();
 
