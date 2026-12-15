@@ -58,7 +58,8 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore
                 reader.GetString(2),
                 reader.GetFieldValue<DateTimeOffset>(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.GetInt32(5)));
+                reader.GetInt32(5),
+                reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
 
         // neither RETURNING nor OUTPUT promises an order

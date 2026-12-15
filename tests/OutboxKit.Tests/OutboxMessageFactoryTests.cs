@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 
 namespace OutboxKit.Tests;
@@ -29,6 +30,27 @@ public class OutboxMessageFactoryTests
         Assert.Equal("orders.placed", message.Type);
         Assert.Equal("""{"orderId":42}""", message.Payload);
         Assert.Equal("order-42", message.OrderingKey);
+    }
+
+    [Fact]
+    public void Keeps_the_trace_parent_of_the_current_span()
+    {
+        using var span = new Activity("place order").SetIdFormat(ActivityIdFormat.W3C).Start();
+
+        var message = _factory.Create(new OrderPlaced(42));
+
+        Assert.Equal(span.Id, message.TraceParent);
+    }
+
+    [Fact]
+    public void Has_no_trace_parent_outside_a_span_or_under_a_hierarchical_id()
+    {
+        var outside = _factory.Create(new OrderPlaced(1));
+        using var span = new Activity("legacy").SetIdFormat(ActivityIdFormat.Hierarchical).Start();
+        var hierarchical = _factory.Create(new OrderPlaced(2));
+
+        Assert.Null(outside.TraceParent);
+        Assert.Null(hierarchical.TraceParent);
     }
 
     [Fact]

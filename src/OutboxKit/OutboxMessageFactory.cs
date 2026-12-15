@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace OutboxKit;
 
 /// <summary>Turns an application message into an <see cref="OutboxMessage"/> ready to be saved.</summary>
@@ -28,6 +30,12 @@ public sealed class OutboxMessageFactory
         var createdAt = _timeProvider.GetUtcNow();
 
         // version 7 ids sort by creation time, which keeps inserts at the end of the primary key index
-        return new OutboxMessage(Guid.CreateVersion7(createdAt), name, _serializer.Serialize(message, type), createdAt, orderingKey);
+        return new OutboxMessage(
+            Guid.CreateVersion7(createdAt), name, _serializer.Serialize(message, type), createdAt, orderingKey,
+            traceParent: CurrentTraceParent());
     }
+
+    // hierarchical ids from old code have no trace id to carry, so only W3C ones are kept
+    private static string? CurrentTraceParent() =>
+        Activity.Current is { IdFormat: ActivityIdFormat.W3C } activity ? activity.Id : null;
 }

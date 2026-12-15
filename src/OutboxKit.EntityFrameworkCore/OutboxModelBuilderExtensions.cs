@@ -22,6 +22,7 @@ public static class OutboxModelBuilderExtensions
             message.Property(m => m.CreatedAt).HasColumnName("created_at");
             message.Property(m => m.OrderingKey).HasColumnName("ordering_key").HasMaxLength(OutboxMessage.MaxOrderingKeyLength);
             message.Property(m => m.Attempts).HasColumnName("attempts").HasDefaultValue(0);
+            message.Property(m => m.TraceParent).HasColumnName("trace_parent").HasMaxLength(OutboxMessage.MaxTraceParentLength);
 
             // only the stores read these, but a migration from this model has to create them
             message.Property<DateTimeOffset?>("ClaimedUntil").HasColumnName("claimed_until");
