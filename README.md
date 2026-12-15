@@ -283,6 +283,23 @@ A second test freezes the broker instead of the relay. It saves 30 messages over
 
 Writing it found a bug: after the first publish timed out, the RabbitMQ client kept the next one waiting past its token, so the relay stopped retrying until the broker was back. A timed-out publish now drops its channel and the next send opens a fresh one.
 
+## Tracing
+
+The span that saves a message is stored with it (a `trace_parent` column), so the send and the consumer join that trace even when the relay runs much later or on another instance. Add the source to your tracer provider:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(OutboxTracing.SourceName));
+```
+
+Each send is a producer span named `send {type}`, and every transport puts a `traceparent` header on the message. On the consumer side, start a span from that header:
+
+```csharp
+using var span = OutboxTracing.StartProcess("orders.placed", messageId, traceParentFromHeader);
+```
+
+Tables created before this need `ALTER TABLE outbox_messages ADD trace_parent varchar(55) NULL`. The reasoning is in [ADR 0009](docs/adr/0009-trace-context-stored-with-the-message.md).
+
 ## Running the sample
 
 `samples/` has the whole path running locally under Aspire: an orders API that saves each order and its `OrderPlaced` message in one PostgreSQL transaction, the relay sending to a RabbitMQ topic exchange, and a billing service that issues one invoice per order through the inbox. The two services use separate databases on the same server, and Aspire starts PostgreSQL and RabbitMQ in Docker:
@@ -296,6 +313,8 @@ curl http://localhost:5181/invoices
 ```
 
 To see the point of the outbox, stop the RabbitMQ container (`docker stop` on the `rabbitmq-...` one) and place an order. The API still answers 201, because it only wrote to its own database. The relay logs failed sends, and once the container is started again the invoice shows up. I ran exactly that while writing the sample: the order placed during the outage had its invoice when I checked 45 seconds after RabbitMQ came back.
+
+Both services export traces to the Aspire dashboard. One order is one trace there: `POST /orders` in the API, `send orders.placed` from the relay, and `process orders.placed` in billing.
 
 The tables are created at startup to keep the sample short. A real service would ship them as migrations.
 
