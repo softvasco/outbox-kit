@@ -283,6 +283,22 @@ A second test freezes the broker instead of the relay. It saves 30 messages over
 
 Writing it found a bug: after the first publish timed out, the RabbitMQ client kept the next one waiting past its token, so the relay stopped retrying until the broker was back. A timed-out publish now drops its channel and the next send opens a fresh one.
 
+## Running the sample
+
+`samples/` has the whole path running locally under Aspire: an orders API that saves each order and its `OrderPlaced` message in one PostgreSQL transaction, the relay sending to a RabbitMQ topic exchange, and a billing service that issues one invoice per order through the inbox. The two services use separate databases on the same server, and Aspire starts PostgreSQL and RabbitMQ in Docker:
+
+```bash
+dotnet run --project samples/OutboxKit.Sample.AppHost
+
+curl -X POST http://localhost:5180/orders -H "Content-Type: application/json" \
+  -d '{"customer":"Ana","amount":11.50,"currency":"EUR"}'
+curl http://localhost:5181/invoices
+```
+
+To see the point of the outbox, stop the RabbitMQ container (`docker stop` on the `rabbitmq-...` one) and place an order. The API still answers 201, because it only wrote to its own database. The relay logs failed sends, and once the container is started again the invoice shows up. I ran exactly that while writing the sample: the order placed during the outage had its invoice when I checked 45 seconds after RabbitMQ came back.
+
+The tables are created at startup to keep the sample short. A real service would ship them as migrations.
+
 ## Plan
 
 - Core model and an `IOutbox` that enqueues inside the caller's transaction (ADO.NET and EF Core).

@@ -1,0 +1,44 @@
+using Npgsql;
+using OutboxKit;
+using OutboxKit.RabbitMQ;
+using OutboxKit.Sample.Contracts;
+using OutboxKit.Sample.OrdersApi;
+using OutboxKit.Stores;
+using RabbitMQ.Client;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var dataSource = NpgsqlDataSource.Create(builder.Configuration.GetConnectionString("orders")
+    ?? throw new InvalidOperationException("ConnectionStrings:orders is missing."));
+var rabbitMq = await new ConnectionFactory
+{
+    Uri = new Uri(builder.Configuration.GetConnectionString("rabbitmq")
+        ?? throw new InvalidOperationException("ConnectionStrings:rabbitmq is missing.")),
+}.CreateConnectionAsync();
+
+builder.Services.AddSingleton(dataSource);
+builder.Services.AddSingleton(rabbitMq);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(new OutboxTable());
+builder.Services.AddSingleton(new MessageTypeRegistry([MessageTypeRegistration.For<OrderPlaced>(OrderPlaced.Name)]));
+builder.Services.AddSingleton<IMessageSerializer, JsonMessageSerializer>();
+builder.Services.AddSingleton<OutboxMessageFactory>();
+builder.Services.AddSingleton<IOutbox, AdoNetOutbox>();
+builder.Services.AddSingleton<IOutboxStore>(provider => new PostgreSqlOutboxStore(dataSource, provider.GetRequiredService<OutboxTable>()));
+builder.Services.AddRabbitMqTransport(o => o.Exchange = Topology.Exchange);
+builder.Services.AddOutboxDispatcher(o => o.PollingInterval = TimeSpan.FromMilliseconds(500));
+builder.Services.AddHealthChecks().AddOutboxDispatcher();
+builder.Services.AddProblemDetails();
+
+var app = builder.Build();
+
+await Schema.CreateAsync(dataSource, app.Lifetime.ApplicationStopping);
+await using (var channel = await rabbitMq.CreateChannelAsync())
+{
+    await Topology.DeclareAsync(channel, app.Lifetime.ApplicationStopping);
+}
+
+app.MapHealthChecks("/health");
+app.MapPost("/orders", PlaceOrder.HandleAsync);
+
+await app.RunAsync();

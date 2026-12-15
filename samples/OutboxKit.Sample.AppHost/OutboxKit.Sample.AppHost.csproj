@@ -1,0 +1,15 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AspireUseCliBundle>true</AspireUseCliBundle>
+    <UserSecretsId>outbox-kit-sample-apphost</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.PostgreSQL" />
+    <PackageReference Include="Aspire.Hosting.RabbitMQ" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OutboxKit.Sample.Billing\OutboxKit.Sample.Billing.csproj" />
+    <ProjectReference Include="..\OutboxKit.Sample.OrdersApi\OutboxKit.Sample.OrdersApi.csproj" />
+  </ItemGroup>
+</Project>
