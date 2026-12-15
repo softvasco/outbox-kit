@@ -1,0 +1,5 @@
+{
+  "appHost": {
+    "path": "OutboxKit.Sample.AppHost.csproj"
+  }
+}

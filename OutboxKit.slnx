@@ -3,6 +3,7 @@
     <Project Path="benchmarks/OutboxKit.Benchmarks/OutboxKit.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/OutboxKit.Sample.AppHost/OutboxKit.Sample.AppHost.csproj" />
     <Project Path="samples/OutboxKit.Sample.Billing/OutboxKit.Sample.Billing.csproj" />
     <Project Path="samples/OutboxKit.Sample.Contracts/OutboxKit.Sample.Contracts.csproj" />
     <Project Path="samples/OutboxKit.Sample.OrdersApi/OutboxKit.Sample.OrdersApi.csproj" />
