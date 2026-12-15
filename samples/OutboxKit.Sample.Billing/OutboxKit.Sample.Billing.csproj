@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OutboxKit\OutboxKit.csproj" />
+    <ProjectReference Include="..\OutboxKit.Sample.Contracts\OutboxKit.Sample.Contracts.csproj" />
+  </ItemGroup>
+</Project>
