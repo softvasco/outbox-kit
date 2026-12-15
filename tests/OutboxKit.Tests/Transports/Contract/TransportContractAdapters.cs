@@ -24,7 +24,7 @@ public sealed class InMemoryTransportContract : TransportContract
         {
             if (ids.Contains(message.Id))
             {
-                received.Add(new ReceivedMessage(message.Id.ToString(), message.Type, message.Payload, message.OrderingKey));
+                received.Add(new ReceivedMessage(message.Id.ToString(), message.Type, message.Payload, message.OrderingKey, message.TraceParent));
             }
         }
 
@@ -74,7 +74,11 @@ public sealed class RabbitMqTransportContract(RabbitMqBroker broker) : Transport
                 var orderingKey = properties.Headers?.TryGetValue(RabbitMqTransport.OrderingKeyHeader, out var key) == true
                     ? Encoding.UTF8.GetString((byte[])key!)
                     : null;
-                received.Add(new ReceivedMessage(properties.MessageId!, properties.Type!, Encoding.UTF8.GetString(result.Body.Span), orderingKey));
+                var traceParent = properties.Headers?.TryGetValue(OutboxTracing.TraceParentHeader, out var parent) == true
+                    ? Encoding.UTF8.GetString((byte[])parent!)
+                    : null;
+                received.Add(new ReceivedMessage(
+                    properties.MessageId!, properties.Type!, Encoding.UTF8.GetString(result.Body.Span), orderingKey, traceParent));
             }
         }
 
@@ -109,7 +113,8 @@ public sealed class ServiceBusTransportContract(ServiceBusEmulator emulator) : T
             if (wanted.Contains(message.MessageId))
             {
                 var orderingKey = message.ApplicationProperties.TryGetValue(ServiceBusTransport.OrderingKeyProperty, out var key) ? (string)key : null;
-                received.Add(new ReceivedMessage(message.MessageId, message.Subject, message.Body.ToString(), orderingKey));
+                var traceParent = message.ApplicationProperties.TryGetValue(OutboxTracing.TraceParentHeader, out var parent) ? (string)parent : null;
+                received.Add(new ReceivedMessage(message.MessageId, message.Subject, message.Body.ToString(), orderingKey, traceParent));
             }
         }
 
@@ -140,7 +145,8 @@ public sealed class KafkaTransportContract(KafkaBroker broker) : TransportContra
 
         IReadOnlyList<ReceivedMessage> received = [.. records
             .Where(r => wanted.Contains(Id(r)))
-            .Select(r => new ReceivedMessage(Id(r), Text(r, KafkaTransport.TypeHeader), r.Message.Value, r.Message.Key))];
+            .Select(r => new ReceivedMessage(
+                Id(r), Text(r, KafkaTransport.TypeHeader), r.Message.Value, r.Message.Key, OptionalText(r, OutboxTracing.TraceParentHeader)))];
         return Task.FromResult(received);
     }
 
@@ -148,4 +154,7 @@ public sealed class KafkaTransportContract(KafkaBroker broker) : TransportContra
 
     private static string Text(Confluent.Kafka.ConsumeResult<string?, string> record, string header) =>
         Encoding.UTF8.GetString(record.Message.Headers.GetLastBytes(header));
+
+    private static string? OptionalText(Confluent.Kafka.ConsumeResult<string?, string> record, string header) =>
+        record.Message.Headers.TryGetLastBytes(header, out var bytes) ? Encoding.UTF8.GetString(bytes) : null;
 }
