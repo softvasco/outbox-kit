@@ -20,9 +20,9 @@ internal sealed class InMemoryOutboxStore : IOutboxStore
 
     public IReadOnlyList<Guid> PendingIds => [.. _pending.Select(m => m.Id)];
 
-    public OutboxMessage Add(string type = "orders.placed", string? orderingKey = null, int attempts = 0)
+    public OutboxMessage Add(string type = "orders.placed", string? orderingKey = null, int attempts = 0, string? traceParent = null)
     {
-        var message = new OutboxMessage(Guid.CreateVersion7(), type, "{}", DateTimeOffset.UnixEpoch, orderingKey, attempts);
+        var message = new OutboxMessage(Guid.CreateVersion7(), type, "{}", DateTimeOffset.UnixEpoch, orderingKey, attempts, traceParent);
         _pending.Add(message);
         return message;
     }
