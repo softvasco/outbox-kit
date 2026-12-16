@@ -1,6 +1,6 @@
 namespace OutboxKit.Tests.Dispatching;
 
-internal sealed class InMemoryOutboxStore : IOutboxStore
+internal class InMemoryOutboxStore : IOutboxStore
 {
     private readonly List<OutboxMessage> _pending = [];
     private readonly Dictionary<Guid, DateTimeOffset> _claimedUntil = [];
