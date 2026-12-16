@@ -12,6 +12,7 @@ public sealed partial class OutboxDispatcher
     private readonly TimeProvider _timeProvider;
     private readonly OutboxRetryPolicy _retry;
     private readonly ILogger _logger;
+    private readonly OutboxMetrics _metrics;
     private long _lastBatchTicks;
 
     public OutboxDispatcher(
@@ -19,7 +20,8 @@ public sealed partial class OutboxDispatcher
         IMessageTransport transport,
         TimeProvider timeProvider,
         OutboxRetryPolicy? retry = null,
-        ILogger<OutboxDispatcher>? logger = null)
+        ILogger<OutboxDispatcher>? logger = null,
+        OutboxMetrics? metrics = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(transport);
@@ -32,6 +34,7 @@ public sealed partial class OutboxDispatcher
         _timeProvider = timeProvider;
         _retry = retry;
         _logger = logger ?? NullLogger<OutboxDispatcher>.Instance;
+        _metrics = metrics ?? new OutboxMetrics();
         _lastBatchTicks = timeProvider.GetUtcNow().UtcTicks;
     }
 
@@ -71,7 +74,9 @@ public sealed partial class OutboxDispatcher
             }
 
             // marked after the send, so a crash in between sends it twice rather than never
-            await _store.MarkDispatchedAsync(message, _timeProvider.GetUtcNow(), cancellationToken);
+            var sentAt = _timeProvider.GetUtcNow();
+            await _store.MarkDispatchedAsync(message, sentAt, cancellationToken);
+            _metrics.Sent(message, sentAt);
             sent++;
         }
 
@@ -86,12 +91,14 @@ public sealed partial class OutboxDispatcher
         if (_retry.IsExhausted(failedAttempts))
         {
             await _store.MarkDeadLetteredAsync(message, now, exception.Message, cancellationToken);
+            _metrics.DeadLettered(message);
             LogDeadLettered(exception, message.Id, message.Type, failedAttempts);
         }
         else
         {
             var retryAt = now + _retry.DelayAfter(failedAttempts);
             await _store.MarkFailedAsync(message, retryAt, exception.Message, cancellationToken);
+            _metrics.Failed(message);
             LogSendFailed(exception, message.Id, message.Type, failedAttempts, retryAt);
         }
     }
