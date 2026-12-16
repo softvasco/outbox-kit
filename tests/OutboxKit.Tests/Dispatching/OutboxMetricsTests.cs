@@ -1,5 +1,7 @@
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace OutboxKit.Tests.Dispatching;
@@ -60,6 +62,44 @@ public sealed class OutboxMetricsTests : IDisposable
         Assert.Equal(1, Assert.Single(deadLettered.GetMeasurementSnapshot()).Value);
     }
 
+    [Fact]
+    public void The_pending_gauges_report_nothing_before_the_backlog_is_read()
+    {
+        _ = new OutboxMetrics(_meters);
+        using var pending = Collect<long>("outbox.messages.pending");
+
+        pending.RecordObservableInstruments();
+
+        Assert.Empty(pending.GetMeasurementSnapshot());
+    }
+
+    [Fact]
+    public async Task The_monitor_reports_the_pending_count_and_the_age_of_the_oldest_message()
+    {
+        var metrics = new OutboxMetrics(_meters);
+        using var pending = Collect<long>("outbox.messages.pending");
+        using var age = Collect<double>("outbox.messages.oldest_pending.age");
+        var backlog = new StubBacklog(new OutboxBacklogSnapshot(42, _time.GetUtcNow() - TimeSpan.FromSeconds(90)));
+        using var monitor = new OutboxBacklogMonitor(
+            backlog, metrics, _time, Options.Create(new OutboxBacklogOptions()), NullLogger<OutboxBacklogMonitor>.Instance);
+
+        await monitor.StartAsync(Token);
+        await backlog.Reads.WaitAsync(Token);
+
+        // the read has returned but the monitor may not have recorded it yet
+        while (pending.LastMeasurement is null)
+        {
+            await Task.Delay(10, Token);
+            pending.RecordObservableInstruments();
+        }
+
+        age.RecordObservableInstruments();
+        await monitor.StopAsync(Token);
+
+        Assert.Equal(42, pending.LastMeasurement?.Value);
+        Assert.Equal(90, age.LastMeasurement?.Value);
+    }
+
     private OutboxDispatcher Dispatcher(OutboxRetryPolicy? retry = null) =>
         new(_store, _transport, _time, retry, metrics: new OutboxMetrics(_meters));
 
@@ -78,5 +118,16 @@ public sealed class OutboxMetricsTests : IDisposable
         }
 
         public void Dispose() => _created.ForEach(m => m.Dispose());
+    }
+
+    private sealed class StubBacklog(OutboxBacklogSnapshot snapshot) : IOutboxBacklog
+    {
+        public SemaphoreSlim Reads { get; } = new(0);
+
+        public Task<OutboxBacklogSnapshot> ReadBacklogAsync(CancellationToken cancellationToken)
+        {
+            Reads.Release();
+            return Task.FromResult(snapshot);
+        }
     }
 }
