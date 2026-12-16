@@ -84,6 +84,25 @@ public sealed class RabbitMqTransportTests(RabbitMqBroker broker) : IClassFixtur
         Assert.Equal(312, failure.ReplyCode);
     }
 
+    // why the transport publishes mandatory: a confirm alone says yes to a message that reached no queue
+    [Fact]
+    public async Task Without_mandatory_the_broker_confirms_a_message_no_queue_is_bound_for()
+    {
+        await using var channel = await broker.Connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), Token);
+        var exchange = await DeclareTopicExchangeAsync(channel);
+        var returned = 0;
+        channel.BasicReturnAsync += (_, _) =>
+        {
+            Interlocked.Increment(ref returned);
+            return Task.CompletedTask;
+        };
+
+        await channel.BasicPublishAsync(exchange, "orders.placed", mandatory: false, new BasicProperties(), "{}"u8.ToArray(), Token);
+
+        Assert.Equal(0, returned);
+    }
+
     [Fact]
     public async Task After_the_exchange_comes_back_the_next_send_goes_through()
     {
