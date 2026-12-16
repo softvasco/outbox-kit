@@ -349,6 +349,8 @@ To see the point of the outbox, stop the RabbitMQ container (`docker stop` on th
 
 Both services export traces to the Aspire dashboard. One order is one trace there: `POST /orders` in the API, `send orders.placed` from the relay, and `process orders.placed` in billing.
 
+The orders API also exports the `OutboxKit` metrics and has both health checks on `/health`, with the backlog limit at one minute. With RabbitMQ stopped, `/health` turned Unhealthy about a minute after the first failed send and went back to Healthy once the broker was up and the backlog drained.
+
 The tables are created at startup to keep the sample short. A real service would ship them as migrations.
 
 ## Plan
