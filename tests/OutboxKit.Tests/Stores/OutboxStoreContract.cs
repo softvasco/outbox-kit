@@ -188,6 +188,28 @@ public abstract partial class OutboxStoreContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_backlog_is_empty_on_an_empty_table()
+    {
+        Assert.Equal(new OutboxBacklogSnapshot(0, null), await _store.ReadBacklogAsync(Token));
+    }
+
+    [Fact]
+    public async Task The_backlog_counts_claimed_and_retrying_messages_but_not_sent_or_dead_lettered_ones()
+    {
+        await Insert(Now.AddMinutes(-5));
+        var sent = await Insert(Now.AddMinutes(-9));
+        var parked = await Insert(Now.AddMinutes(-8));
+        var retrying = await Insert(Now.AddMinutes(-3));
+        await Insert(Now);
+        var claimed = await _store.ClaimAsync(10, Now, Now + Claim, Token);
+        await _store.MarkDispatchedAsync(claimed.Single(m => m.Id == sent), Now, Token);
+        await _store.MarkDeadLetteredAsync(claimed.Single(m => m.Id == parked), Now, "gone", Token);
+        await _store.MarkFailedAsync(claimed.Single(m => m.Id == retrying), Now.AddMinutes(1), "later", Token);
+
+        Assert.Equal(new OutboxBacklogSnapshot(3, Now.AddMinutes(-5)), await _store.ReadBacklogAsync(Token));
+    }
+
+    [Fact]
     public async Task The_message_comes_back_as_it_was_saved()
     {
         var saved = new OutboxMessage(

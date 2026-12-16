@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
@@ -22,8 +23,32 @@ public static class OutboxServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(provider => provider.GetRequiredService<IOptions<OutboxDispatcherOptions>>().Value.Retry);
+        services.TryAddSingleton(provider => new OutboxMetrics(provider.GetService<IMeterFactory>()));
         services.TryAddSingleton<OutboxDispatcher>();
         services.AddHostedService<OutboxDispatcherService>();
+        return services;
+    }
+
+    /// <summary>
+    /// Reads the pending count and the oldest pending message on an interval for the <c>outbox.messages.pending</c> and
+    /// <c>outbox.messages.oldest_pending.age</c> gauges. The registered <see cref="IOutboxStore"/> must also be an
+    /// <see cref="IOutboxBacklog"/>, as the PostgreSQL and SQL Server stores are, unless you register one yourself.
+    /// </summary>
+    public static IServiceCollection AddOutboxBacklogMetrics(this IServiceCollection services, Action<OutboxBacklogOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.AddOptions<OutboxBacklogOptions>()
+            .Configure(options => configure?.Invoke(options))
+            .Validate(options => options.IsValid, "Interval must be positive.")
+            .ValidateOnStart();
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton(provider => new OutboxMetrics(provider.GetService<IMeterFactory>()));
+        services.TryAddSingleton(provider => provider.GetRequiredService<IOutboxStore>() as IOutboxBacklog
+            ?? throw new InvalidOperationException(
+                $"{provider.GetRequiredService<IOutboxStore>().GetType().Name} can't read its backlog. Register an IOutboxBacklog."));
+        services.AddHostedService<OutboxBacklogMonitor>();
         return services;
     }
 

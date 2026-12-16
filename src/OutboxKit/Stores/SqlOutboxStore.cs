@@ -1,9 +1,10 @@
 using System.Data.Common;
+using System.Globalization;
 
 namespace OutboxKit.Stores;
 
 /// <summary>The part of a database store that is the same on every engine; only the claim query differs.</summary>
-public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore
+public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOutboxBacklog
 {
     private readonly DbDataSource _dataSource;
     private readonly string _claim;
@@ -11,6 +12,7 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore
     private readonly string _markDispatched;
     private readonly string _markFailed;
     private readonly string _markDeadLettered;
+    private readonly string _backlog;
 
     // claimSql builds one statement that sets claimed_until on the batch and returns its rows
     private protected SqlOutboxStore(
@@ -28,6 +30,7 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore
         _markFailed = $"UPDATE {table.Name} SET attempts = attempts + 1, claimed_until = @retry_at, last_error = @error WHERE id = @id";
         _markDeadLettered = $"UPDATE {table.Name} SET attempts = attempts + 1, dead_lettered_at = @dead_lettered_at, "
             + "claimed_until = NULL, last_error = @error WHERE id = @id";
+        _backlog = $"SELECT COUNT(*), MIN(created_at) FROM {table.Name} WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL";
     }
 
     // claimed or not, an older pending message holds its key, so two relays never share one
@@ -64,6 +67,18 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore
 
         // neither RETURNING nor OUTPUT promises an order
         return [.. batch.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)];
+    }
+
+    public async Task<OutboxBacklogSnapshot> ReadBacklogAsync(CancellationToken cancellationToken)
+    {
+        await using var command = _dataSource.CreateCommand(_backlog);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        await reader.ReadAsync(cancellationToken);
+
+        // COUNT is bigint on PostgreSQL and int on SQL Server
+        var pending = Convert.ToInt64(reader.GetValue(0), CultureInfo.InvariantCulture);
+        var oldest = reader.IsDBNull(1) ? (DateTimeOffset?)null : reader.GetFieldValue<DateTimeOffset>(1);
+        return new OutboxBacklogSnapshot(pending, oldest);
     }
 
     public async Task<int> DeleteDispatchedAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken)
