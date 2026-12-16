@@ -1,5 +1,6 @@
 using Npgsql;
 using OpenTelemetry;
+using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using OutboxKit;
 using OutboxKit.RabbitMQ;
@@ -29,12 +30,14 @@ builder.Services.AddSingleton<IOutbox, AdoNetOutbox>();
 builder.Services.AddSingleton<IOutboxStore>(provider => new PostgreSqlOutboxStore(dataSource, provider.GetRequiredService<OutboxTable>()));
 builder.Services.AddRabbitMqTransport(o => o.Exchange = Topology.Exchange);
 builder.Services.AddOutboxDispatcher(o => o.PollingInterval = TimeSpan.FromMilliseconds(500));
-builder.Services.AddHealthChecks().AddOutboxDispatcher();
+builder.Services.AddOutboxBacklogMetrics(o => o.Interval = TimeSpan.FromSeconds(5));
+builder.Services.AddHealthChecks().AddOutboxDispatcher().AddOutboxBacklog(maxAge: TimeSpan.FromMinutes(1));
 builder.Services.AddProblemDetails();
 
-// Aspire passes the OTLP endpoint in the environment, so traces show up in its dashboard
+// Aspire passes the OTLP endpoint in the environment, so traces and metrics reach its dashboard
 builder.Services.AddOpenTelemetry()
     .WithTracing(tracing => tracing.AddSource(OutboxTracing.SourceName).AddAspNetCoreInstrumentation())
+    .WithMetrics(metrics => metrics.AddMeter(OutboxMetrics.MeterName))
     .UseOtlpExporter();
 
 var app = builder.Build();

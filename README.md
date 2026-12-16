@@ -99,6 +99,16 @@ To have the orchestrator restart a stuck relay, add the health check. It turns u
 builder.Services.AddHealthChecks().AddOutboxDispatcher(failureStatus: HealthStatus.Degraded);
 ```
 
+That check stays green for a relay that keeps sending but can't keep up. The backlog check covers that case: it reads the pending rows on each probe and fails when the oldest one has waited longer than `maxAge` (five minutes by default). The data on the result has `pending` and `oldestPendingAge`. It needs a store that can read its backlog, as the PostgreSQL and SQL Server stores can:
+
+```csharp
+builder.Services.AddHealthChecks()
+    .AddOutboxDispatcher()
+    .AddOutboxBacklog(maxAge: TimeSpan.FromMinutes(2), failureStatus: HealthStatus.Degraded);
+```
+
+Each probe is one `COUNT(*)` over the pending rows, so keep it on a readiness or status endpoint rather than a liveness probe hit every second.
+
 On a laptop, one relay sends about 500 to 700 messages a second through SQL Server once the batch is 10 or more; each message still has its own update, so bigger batches gain little. The numbers for both databases are in [docs/performance.md](docs/performance.md).
 
 ## Cleaning up
@@ -300,6 +310,29 @@ using var span = OutboxTracing.StartProcess("orders.placed", messageId, tracePar
 
 Tables created before this need `ALTER TABLE outbox_messages ADD trace_parent varchar(55) NULL`. The reasoning is in [ADR 0009](docs/adr/0009-trace-context-stored-with-the-message.md).
 
+## Metrics
+
+The relay records on a meter named `OutboxKit`:
+
+| Instrument | Type | What it counts |
+|---|---|---|
+| `outbox.messages.sent` | counter | messages the broker accepted, tagged with `outbox.message.type` |
+| `outbox.sends.failed` | counter | sends that threw; the message is tried again later |
+| `outbox.messages.dead_lettered` | counter | messages that ran out of attempts |
+| `outbox.dispatch.latency` | histogram, seconds | time from saving a message to the broker accepting it |
+| `outbox.messages.pending` | gauge | messages not yet sent or dead-lettered |
+| `outbox.messages.oldest_pending.age` | gauge, seconds | how long the oldest of those has waited |
+
+The counters and the histogram come with `AddOutboxDispatcher`. The two gauges need a background read of the table, which you turn on separately:
+
+```csharp
+builder.Services.AddOutboxBacklogMetrics(o => o.Interval = TimeSpan.FromSeconds(30));
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics.AddMeter(OutboxMetrics.MeterName));
+```
+
+The latency histogram is the one I'd alert on first: a relay that is up but slow shows there long before the pending gauge grows.
+
 ## Running the sample
 
 `samples/` has the whole path running locally under Aspire: an orders API that saves each order and its `OrderPlaced` message in one PostgreSQL transaction, the relay sending to a RabbitMQ topic exchange, and a billing service that issues one invoice per order through the inbox. The two services use separate databases on the same server, and Aspire starts PostgreSQL and RabbitMQ in Docker:
@@ -315,6 +348,8 @@ curl http://localhost:5181/invoices
 To see the point of the outbox, stop the RabbitMQ container (`docker stop` on the `rabbitmq-...` one) and place an order. The API still answers 201, because it only wrote to its own database. The relay logs failed sends, and once the container is started again the invoice shows up. I ran exactly that while writing the sample: the order placed during the outage had its invoice when I checked 45 seconds after RabbitMQ came back.
 
 Both services export traces to the Aspire dashboard. One order is one trace there: `POST /orders` in the API, `send orders.placed` from the relay, and `process orders.placed` in billing.
+
+The orders API also exports the `OutboxKit` metrics and has both health checks on `/health`, with the backlog limit at one minute. With RabbitMQ stopped, `/health` turned Unhealthy about a minute after the first failed send and went back to Healthy once the broker was up and the backlog drained.
 
 The tables are created at startup to keep the sample short. A real service would ship them as migrations.
 
