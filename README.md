@@ -99,6 +99,16 @@ To have the orchestrator restart a stuck relay, add the health check. It turns u
 builder.Services.AddHealthChecks().AddOutboxDispatcher(failureStatus: HealthStatus.Degraded);
 ```
 
+That check stays green for a relay that keeps sending but can't keep up. The backlog check covers that case: it reads the pending rows on each probe and fails when the oldest one has waited longer than `maxAge` (five minutes by default). The data on the result has `pending` and `oldestPendingAge`. It needs a store that can read its backlog, as the PostgreSQL and SQL Server stores can:
+
+```csharp
+builder.Services.AddHealthChecks()
+    .AddOutboxDispatcher()
+    .AddOutboxBacklog(maxAge: TimeSpan.FromMinutes(2), failureStatus: HealthStatus.Degraded);
+```
+
+Each probe is one `COUNT(*)` over the pending rows, so keep it on a readiness or status endpoint rather than a liveness probe hit every second.
+
 On a laptop, one relay sends about 500 to 700 messages a second through SQL Server once the batch is 10 or more; each message still has its own update, so bigger batches gain little. The numbers for both databases are in [docs/performance.md](docs/performance.md).
 
 ## Cleaning up
@@ -299,6 +309,29 @@ using var span = OutboxTracing.StartProcess("orders.placed", messageId, tracePar
 ```
 
 Tables created before this need `ALTER TABLE outbox_messages ADD trace_parent varchar(55) NULL`. The reasoning is in [ADR 0009](docs/adr/0009-trace-context-stored-with-the-message.md).
+
+## Metrics
+
+The relay records on a meter named `OutboxKit`:
+
+| Instrument | Type | What it counts |
+|---|---|---|
+| `outbox.messages.sent` | counter | messages the broker accepted, tagged with `outbox.message.type` |
+| `outbox.sends.failed` | counter | sends that threw; the message is tried again later |
+| `outbox.messages.dead_lettered` | counter | messages that ran out of attempts |
+| `outbox.dispatch.latency` | histogram, seconds | time from saving a message to the broker accepting it |
+| `outbox.messages.pending` | gauge | messages not yet sent or dead-lettered |
+| `outbox.messages.oldest_pending.age` | gauge, seconds | how long the oldest of those has waited |
+
+The counters and the histogram come with `AddOutboxDispatcher`. The two gauges need a background read of the table, which you turn on separately:
+
+```csharp
+builder.Services.AddOutboxBacklogMetrics(o => o.Interval = TimeSpan.FromSeconds(30));
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(metrics => metrics.AddMeter(OutboxMetrics.MeterName));
+```
+
+The latency histogram is the one I'd alert on first: a relay that is up but slow shows there long before the pending gauge grows.
 
 ## Running the sample
 
