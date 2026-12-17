@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Azure.Messaging.ServiceBus;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -17,7 +16,7 @@ public sealed class ServiceBusEmulator : IAsyncLifetime
 
     private readonly ServiceBusContainer _container = new ServiceBusBuilder("mcr.microsoft.com/azure-messaging/servicebus-emulator:latest")
         .WithAcceptLicenseAgreement(true)
-        .WithConfig(ConfigFile())
+        .WithConfig(Path.Join(AppContext.BaseDirectory, "Transports", "servicebus-config.json"))
         .Build();
 
     public ServiceBusClient Client { get; private set; } = null!;
@@ -33,9 +32,6 @@ public sealed class ServiceBusEmulator : IAsyncLifetime
         await Client.DisposeAsync();
         await _container.DisposeAsync();
     }
-
-    private static string ConfigFile([CallerFilePath] string testFile = "") =>
-        Path.Join(Path.GetDirectoryName(testFile)!, "servicebus-config.json");
 }
 
 // the emulator takes a while to start, so every Service Bus test class shares one

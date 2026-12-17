@@ -15,6 +15,9 @@
     <PackageReference Include="Testcontainers.ServiceBus" />
   </ItemGroup>
   <ItemGroup>
+    <None Update="Transports\servicebus-config.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\OutboxKit\OutboxKit.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.AzureServiceBus\OutboxKit.AzureServiceBus.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.EntityFrameworkCore\OutboxKit.EntityFrameworkCore.csproj" />
