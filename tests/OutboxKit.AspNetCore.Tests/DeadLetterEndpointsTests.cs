@@ -5,9 +5,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using OutboxKit.AspNetCore;
-using OutboxKit.Tests.Dispatching;
 
-namespace OutboxKit.Tests.AspNetCore;
+namespace OutboxKit.AspNetCore.Tests;
 
 public sealed class DeadLetterEndpointsTests : IAsyncLifetime
 {
@@ -101,7 +100,7 @@ public sealed class DeadLetterEndpointsTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (retry.StatusCode, discard.StatusCode));
     }
 
-    private sealed class DeadLetterStore : InMemoryOutboxStore, IOutboxDeadLetters
+    private sealed class DeadLetterStore : IOutboxStore, IOutboxDeadLetters
     {
         private readonly List<DeadLetteredMessage> _parked = [];
 
@@ -136,5 +135,19 @@ public sealed class DeadLetterEndpointsTests : IAsyncLifetime
 
         public Task<bool> DiscardDeadLetteredAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(_parked.RemoveAll(m => m.Id == id) == 1);
+
+        public Task<IReadOnlyList<OutboxMessage>> ClaimAsync(
+            int batchSize, DateTimeOffset now, DateTimeOffset claimedUntil, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task MarkDispatchedAsync(OutboxMessage message, DateTimeOffset dispatchedAt, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task MarkFailedAsync(OutboxMessage message, DateTimeOffset retryAt, string reason, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task MarkDeadLetteredAsync(
+            OutboxMessage message, DateTimeOffset deadLetteredAt, string reason, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }
