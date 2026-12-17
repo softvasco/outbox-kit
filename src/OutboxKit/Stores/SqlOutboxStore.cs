@@ -4,7 +4,7 @@ using System.Globalization;
 namespace OutboxKit.Stores;
 
 /// <summary>The part of a database store that is the same on every engine; only the claim query differs.</summary>
-public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOutboxBacklog
+public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOutboxBacklog, IOutboxDeadLetters
 {
     private readonly DbDataSource _dataSource;
     private readonly string _claim;
@@ -13,10 +13,17 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
     private readonly string _markFailed;
     private readonly string _markDeadLettered;
     private readonly string _backlog;
+    private readonly string _listDeadLettered;
+    private readonly string _retryDeadLettered;
+    private readonly string _discardDeadLettered;
 
     // claimSql builds one statement that sets claimed_until on the batch and returns its rows
     private protected SqlOutboxStore(
-        DbDataSource dataSource, OutboxTable table, Func<string, string> claimSql, Func<string, string> deleteDispatchedSql)
+        DbDataSource dataSource,
+        OutboxTable table,
+        Func<string, string> claimSql,
+        Func<string, string> deleteDispatchedSql,
+        Func<string, string> listDeadLetteredSql)
     {
         ArgumentNullException.ThrowIfNull(dataSource);
         ArgumentNullException.ThrowIfNull(table);
@@ -31,9 +38,18 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
         _markDeadLettered = $"UPDATE {table.Name} SET attempts = attempts + 1, dead_lettered_at = @dead_lettered_at, "
             + "claimed_until = NULL, last_error = @error WHERE id = @id";
         _backlog = $"SELECT COUNT(*), MIN(created_at) FROM {table.Name} WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL";
+        _listDeadLettered = listDeadLetteredSql(table.Name);
+
+        // last_error stays, so whoever looks at the row later still sees why it was parked
+        _retryDeadLettered = $"UPDATE {table.Name} SET dead_lettered_at = NULL, attempts = 0, claimed_until = NULL "
+            + "WHERE id = @id AND dead_lettered_at IS NOT NULL";
+        _discardDeadLettered = $"DELETE FROM {table.Name} WHERE id = @id AND dead_lettered_at IS NOT NULL";
     }
 
     // claimed or not, an older pending message holds its key, so two relays never share one
+    private protected const string DeadLetterColumns =
+        "id, type, payload, ordering_key, created_at, dead_lettered_at, attempts, last_error";
+
     private protected static string EarlierPendingForKey(string table) => $"""
         SELECT 1 FROM {table} earlier
                     WHERE earlier.ordering_key = m.ordering_key
@@ -124,5 +140,44 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
         command.Add("@error", reason);
         command.Add("@id", message.Id);
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DeadLetteredMessage>> ListDeadLetteredAsync(int limit, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+
+        await using var command = _dataSource.CreateCommand(_listDeadLettered);
+        command.Add("@limit", limit);
+
+        var messages = new List<DeadLetteredMessage>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            messages.Add(new DeadLetteredMessage(
+                reader.GetGuid(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.GetFieldValue<DateTimeOffset>(4),
+                reader.GetFieldValue<DateTimeOffset>(5),
+                reader.GetInt32(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7)));
+        }
+
+        return messages;
+    }
+
+    public async Task<bool> RetryDeadLetteredAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await using var command = _dataSource.CreateCommand(_retryDeadLettered);
+        command.Add("@id", id);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    public async Task<bool> DiscardDeadLetteredAsync(Guid id, CancellationToken cancellationToken)
+    {
+        await using var command = _dataSource.CreateCommand(_discardDeadLettered);
+        command.Add("@id", id);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
 }
