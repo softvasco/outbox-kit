@@ -3,6 +3,7 @@ using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 using OutboxKit;
+using OutboxKit.AspNetCore;
 using OutboxKit.RabbitMQ;
 using OutboxKit.Sample.Contracts;
 using OutboxKit.Sample.OrdersApi;
@@ -50,5 +51,8 @@ await using (var channel = await rabbitMq.CreateChannelAsync())
 
 app.MapHealthChecks("/health");
 app.MapPost("/orders", PlaceOrder.HandleAsync);
+
+// left open to keep the sample short; a real service puts these behind an admin policy
+app.MapOutboxDeadLetters();
 
 await app.RunAsync();
