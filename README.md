@@ -111,6 +111,24 @@ Each probe is one `COUNT(*)` over the pending rows, so keep it on a readiness or
 
 On a laptop, one relay sends about 500 to 700 messages a second through SQL Server once the batch is 10 or more; each message still has its own update, so bigger batches gain little. The numbers for both databases are in [docs/performance.md](docs/performance.md).
 
+## Dead letters
+
+A dead-lettered message waits in the table until someone decides what to do with it. `OutboxKit.AspNetCore` maps three endpoints for that, on top of any store that implements `IOutboxDeadLetters` (both database stores do):
+
+```csharp
+app.MapOutboxDeadLetters().RequireAuthorization("outbox-admin");
+```
+
+| | |
+|---|---|
+| `GET /outbox/dead-letters?limit=50` | the dead letters, oldest first, with payload, attempts and the last error (limit 1 to 500) |
+| `POST /outbox/dead-letters/{id}/retry` | back in the queue with its attempts at zero; 404 if it isn't dead-lettered |
+| `DELETE /outbox/dead-letters/{id}` | deleted for good; 404 if it isn't dead-lettered |
+
+They change what gets sent, so put them behind an admin policy. A retried message keeps its `last_error` until the next failure overwrites it. It also goes out after any newer message for the same key, since a dead letter stops holding its key back; if the consumer cares about order per key, check what it already handled before retrying.
+
+In the sample I stopped RabbitMQ, placed an order, marked its message dead-lettered in the database and started the broker again. No invoice came, the list showed the message with the AMQP error, and after the retry (204) the invoice arrived; a second retry of the same id answered 404.
+
 ## Cleaning up
 
 Dispatched rows are only useful for a while, and a table that grows forever slows down the claim. `AddOutboxRetention` deletes them in the background:
@@ -357,7 +375,7 @@ The tables are created at startup to keep the sample short. A real service would
 
 - Core model and an `IOutbox` that enqueues inside the caller's transaction (ADO.NET and EF Core).
 - A relay that leases batches with `SKIP LOCKED` on PostgreSQL and `READPAST` on SQL Server, so several instances can run at once.
-- Retries with backoff, and a dead-letter state.
+- Retries with backoff, and a dead-letter state with endpoints to list, retry and discard.
 - Ordering per key.
 - Transports behind one port: in-memory for tests, RabbitMQ, Azure Service Bus and Kafka.
 - An inbox keyed by message id and consumer name, with its own cleanup, and a table to park poison messages and replay them.

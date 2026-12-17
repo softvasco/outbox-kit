@@ -4,8 +4,14 @@ namespace OutboxKit.Stores;
 
 /// <summary>Claims batches on SQL Server. Pass <c>SqlClientFactory.Instance.CreateDataSource(connectionString)</c>.</summary>
 public sealed class SqlServerOutboxStore(DbDataSource dataSource, OutboxTable table)
-    : SqlOutboxStore(dataSource, table, ClaimSql, DeleteDispatchedSql)
+    : SqlOutboxStore(dataSource, table, ClaimSql, DeleteDispatchedSql, ListDeadLetteredSql)
 {
+    private static string ListDeadLetteredSql(string table) => $"""
+        SELECT TOP (@limit) {DeadLetterColumns} FROM {table}
+        WHERE dead_lettered_at IS NOT NULL
+        ORDER BY dead_lettered_at, id
+        """;
+
     // small batches and ROWLOCK keep the engine from escalating to a table lock under the relays
     private static string DeleteDispatchedSql(string table) => $"""
         DELETE TOP (@batch_size) FROM {table} WITH (ROWLOCK, READPAST)

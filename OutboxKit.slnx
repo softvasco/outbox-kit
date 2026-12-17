@@ -9,6 +9,7 @@
     <Project Path="samples/OutboxKit.Sample.OrdersApi/OutboxKit.Sample.OrdersApi.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/OutboxKit.AspNetCore/OutboxKit.AspNetCore.csproj" />
     <Project Path="src/OutboxKit.AzureServiceBus/OutboxKit.AzureServiceBus.csproj" />
     <Project Path="src/OutboxKit.Kafka/OutboxKit.Kafka.csproj" />
     <Project Path="src/OutboxKit.RabbitMQ/OutboxKit.RabbitMQ.csproj" />
@@ -16,6 +17,7 @@
     <Project Path="src/OutboxKit.EntityFrameworkCore/OutboxKit.EntityFrameworkCore.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/OutboxKit.AspNetCore.Tests/OutboxKit.AspNetCore.Tests.csproj" />
     <Project Path="tests/OutboxKit.CrashHost/OutboxKit.CrashHost.csproj" />
     <Project Path="tests/OutboxKit.Tests/OutboxKit.Tests.csproj" />
   </Folder>

@@ -4,8 +4,15 @@ namespace OutboxKit.Stores;
 
 /// <summary>Claims batches on PostgreSQL. Pass an NpgsqlDataSource.</summary>
 public sealed class PostgreSqlOutboxStore(DbDataSource dataSource, OutboxTable table)
-    : SqlOutboxStore(dataSource, table, ClaimSql, DeleteDispatchedSql)
+    : SqlOutboxStore(dataSource, table, ClaimSql, DeleteDispatchedSql, ListDeadLetteredSql)
 {
+    private static string ListDeadLetteredSql(string table) => $"""
+        SELECT {DeadLetterColumns} FROM {table}
+        WHERE dead_lettered_at IS NOT NULL
+        ORDER BY dead_lettered_at, id
+        LIMIT @limit
+        """;
+
     // DELETE has no LIMIT on PostgreSQL, so the batch comes from a subquery
     private static string DeleteDispatchedSql(string table) => $"""
         DELETE FROM {table}
