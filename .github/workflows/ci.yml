@@ -22,6 +22,7 @@ jobs:
           global-json-file: global.json
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release -warnaserror
+      - run: dotnet pack --no-build -c Release -o artifacts
       - run: dotnet test --no-build -c Release --coverage --coverage-output-format cobertura --results-directory ./coverage
       - name: coverage report
         if: hashFiles('coverage/**/*.cobertura.xml') != ''
