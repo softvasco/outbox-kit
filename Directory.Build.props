@@ -12,7 +12,7 @@
     <Authors>Vasco Silva</Authors>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <Version>0.0.0</Version> <!-- x-release-please-version -->
+    <Version>0.1.0</Version> <!-- x-release-please-version -->
     <RepositoryUrl>https://github.com/softvasco/outbox-kit</RepositoryUrl>
     <PackageProjectUrl>https://github.com/softvasco/outbox-kit</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
