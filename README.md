@@ -1,11 +1,18 @@
 # OutboxKit
 
 [![ci](https://github.com/softvasco/outbox-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/softvasco/outbox-kit/actions/workflows/ci.yml)
+[![nuget](https://img.shields.io/nuget/v/OutboxKit)](https://www.nuget.org/packages/OutboxKit)
 [![license](https://img.shields.io/github/license/softvasco/outbox-kit)](LICENSE)
 
 Transactional outbox and inbox for .NET. A message is saved in the same database transaction as the data that caused it, a relay delivers it at least once, and the consumer side makes sure it is handled once.
 
-Early days: messages can be saved with the caller's transaction (ADO.NET or EF Core), and a hosted dispatcher claims them from PostgreSQL or SQL Server and sends them through a transport you plug in. Failed sends are retried with backoff, messages for one ordering key go out in order, and a consumer can record what it handled in an inbox table. No NuGet package yet.
+Early days: messages can be saved with the caller's transaction (ADO.NET or EF Core), and a hosted dispatcher claims them from PostgreSQL or SQL Server and sends them through a transport you plug in. Failed sends are retried with backoff, messages for one ordering key go out in order, and a consumer can record what it handled in an inbox table. Still 0.x, so the API can change between minor versions.
+
+```bash
+dotnet add package OutboxKit
+# plus the transport you use: OutboxKit.RabbitMQ, OutboxKit.AzureServiceBus or OutboxKit.Kafka
+# and OutboxKit.EntityFrameworkCore or OutboxKit.AspNetCore if you need them
+```
 
 ## Why
 
