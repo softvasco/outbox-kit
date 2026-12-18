@@ -6,7 +6,11 @@
       "release-type": "simple",
       "package-name": "outbox-kit",
       "changelog-path": "CHANGELOG.md",
-      "extra-files": ["Directory.Build.props"]
+      "extra-files": [
+        "Directory.Build.props"
+      ],
+      "release-as": "0.1.0",
+      "bump-minor-pre-major": true
     }
   }
 }
