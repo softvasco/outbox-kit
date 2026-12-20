@@ -25,3 +25,11 @@ Messages for different keys have no order between them, and they should keep goi
 - One busy key moves one message per poll. A full batch is followed by the next one straight away, so this is a round trip per message for that key, not a polling interval. If one key ever needs more, the claim could take the oldest run of a key in one go, at the price of a harder query.
 - The order is the order of `created_at`. Two transactions writing to the same key at the same time can commit in the other order; the outbox can't see that, and keeping writes to one aggregate in sequence is the application's job anyway.
 - The `NOT EXISTS` wants an index on `(ordering_key, created_at)` over pending rows. The schema scripts and indexes are a separate piece of work.
+
+## Later (2026-12-20)
+
+Ties on `created_at` were broken by `id`, and a version 7 id only orders by the millisecond; the rest is random. Two messages for one key that read the same time, which happens in a burst saved by one append and every time under a frozen test clock, could be claimed in either order. PostgreSQL makes it more likely, since it keeps microseconds and drops the rest of a .NET tick. On SQL Server the tie-break was random anyway, because `uniqueidentifier` sorts on its last bytes first.
+
+`OutboxMessageFactory` now cuts the reading to whole microseconds and hands out at least one microsecond more than the last message it made, even if the clock reads the same or goes back. The claim query is unchanged. A store test on both engines saves thirty messages for one key under a frozen clock and gets them back in creation order; before the change it failed on both.
+
+It holds per factory, so the factory should be a singleton. Two processes writing the same key in the same microsecond still have no order between them, which is the case the paragraph above already leaves to the application.
