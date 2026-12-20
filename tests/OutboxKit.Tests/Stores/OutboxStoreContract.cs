@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using Microsoft.Extensions.Time.Testing;
 using OutboxKit.Stores;
 
 namespace OutboxKit.Tests.Stores;
@@ -147,6 +148,34 @@ public abstract partial class OutboxStoreContract : IAsyncLifetime
         await _store.MarkDeadLetteredAsync(parked, Now, "payload rejected", Token);
 
         Assert.Equal([second], (await _store.ClaimAsync(10, Now, Now + Claim, Token)).Select(m => m.Id));
+    }
+
+    [Fact]
+    public async Task Messages_created_for_one_key_within_the_same_instant_go_out_in_the_order_they_were_created()
+    {
+        // a frozen clock is the worst case of a burst inside one append: every message gets the same reading
+        var factory = new OutboxMessageFactory(
+            new MessageTypeRegistry([MessageTypeRegistration.For<string>("orders.placed")]),
+            new JsonMessageSerializer(),
+            new FakeTimeProvider(Now));
+        var created = Enumerable.Range(0, 30).Select(i => factory.Create($"step {i}", "order-1")).ToList();
+        foreach (var message in created)
+        {
+            await Insert(message);
+        }
+
+        var sent = new List<Guid>();
+        IReadOnlyList<OutboxMessage> batch;
+        while ((batch = await _store.ClaimAsync(10, Now, Now + Claim, Token)).Count > 0)
+        {
+            foreach (var message in batch)
+            {
+                sent.Add(message.Id);
+                await _store.MarkDispatchedAsync(message, Now, Token);
+            }
+        }
+
+        Assert.Equal(created.Select(m => m.Id), sent);
     }
 
     [Fact]
