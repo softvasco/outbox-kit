@@ -62,6 +62,36 @@ public class OutboxMessageFactoryTests
     }
 
     [Fact]
+    public void Messages_created_at_the_same_instant_get_increasing_times_a_microsecond_apart()
+    {
+        var times = Enumerable.Range(0, 3).Select(i => _factory.Create(new OrderPlaced(i)).CreatedAt).ToList();
+
+        Assert.Equal([Now, Now.AddMicroseconds(1), Now.AddMicroseconds(2)], times);
+    }
+
+    [Fact]
+    public void A_clock_that_steps_back_never_makes_a_message_older_than_the_one_before()
+    {
+        var clock = new SettableClock { Now = Now };
+        var factory = new OutboxMessageFactory(
+            new MessageTypeRegistry([MessageTypeRegistration.For<OrderPlaced>("orders.placed")]), new JsonMessageSerializer(), clock);
+        var first = factory.Create(new OrderPlaced(1));
+        clock.Now = Now.AddSeconds(-5);
+
+        var second = factory.Create(new OrderPlaced(2));
+
+        Assert.Equal(first.CreatedAt.AddMicroseconds(1), second.CreatedAt);
+    }
+
+    [Fact]
+    public void Times_are_cut_to_whole_microseconds_so_the_database_keeps_them_as_they_are()
+    {
+        _time.SetUtcNow(Now.AddTicks(7));
+
+        Assert.Equal(Now, _factory.Create(new OrderPlaced(1)).CreatedAt);
+    }
+
+    [Fact]
     public void Ids_are_version_7_and_sort_by_creation_time()
     {
         var first = _factory.Create(new OrderPlaced(1));
@@ -87,5 +117,13 @@ public class OutboxMessageFactoryTests
     public void Unregistered_messages_are_rejected()
     {
         Assert.Throws<UnknownMessageTypeException>(() => _factory.Create(new OrderShipped(42)));
+    }
+
+    // FakeTimeProvider refuses to go back, and a system clock can (NTP, a VM resumed from a snapshot)
+    private sealed class SettableClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 }
