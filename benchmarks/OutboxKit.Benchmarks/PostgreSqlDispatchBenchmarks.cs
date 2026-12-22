@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Npgsql;
 using OutboxKit.Stores;
+using OutboxKit.Tests;
 using Testcontainers.PostgreSql;
 
 namespace OutboxKit.Benchmarks;
@@ -27,18 +28,5 @@ public class PostgreSqlDispatchBenchmarks : DispatchBenchmarks
     protected override IOutboxStore CreateStore(DbDataSource dataSource, OutboxTable table) =>
         new PostgreSqlOutboxStore(dataSource, table);
 
-    protected override string CreateTableSql(string table) => $"""
-        CREATE TABLE {table} (
-            id uuid PRIMARY KEY,
-            type varchar(256) NOT NULL,
-            payload text NOT NULL,
-            created_at timestamptz NOT NULL,
-            ordering_key varchar(256),
-            trace_parent varchar(55),
-            claimed_until timestamptz,
-            dispatched_at timestamptz,
-            attempts int NOT NULL DEFAULT 0,
-            dead_lettered_at timestamptz,
-            last_error text)
-        """;
+    protected override string CreateTableSql(string table) => SchemaScript.PostgreSql(OutboxTable.DefaultName, table);
 }

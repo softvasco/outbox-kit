@@ -18,6 +18,9 @@
     <None Update="Transports\servicebus-config.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="..\..\schema\*.sql" Link="schema\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\OutboxKit\OutboxKit.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.AzureServiceBus\OutboxKit.AzureServiceBus.csproj" />
     <ProjectReference Include="..\..\src\OutboxKit.EntityFrameworkCore\OutboxKit.EntityFrameworkCore.csproj" />

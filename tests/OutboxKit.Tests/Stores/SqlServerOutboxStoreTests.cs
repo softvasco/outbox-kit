@@ -43,18 +43,5 @@ public sealed class SqlServerOutboxStoreTests(SqlServer server) : OutboxStoreCon
 
     protected override SqlOutboxStore CreateStore(OutboxTable table) => new SqlServerOutboxStore(server.DataSource, table);
 
-    protected override string CreateTableSql(string table) => $"""
-        CREATE TABLE {table} (
-            id uniqueidentifier PRIMARY KEY,
-            type nvarchar(256) NOT NULL,
-            payload nvarchar(max) NOT NULL,
-            created_at datetimeoffset NOT NULL,
-            ordering_key nvarchar(256),
-            trace_parent varchar(55),
-            claimed_until datetimeoffset,
-            dispatched_at datetimeoffset,
-            attempts int NOT NULL DEFAULT 0,
-            dead_lettered_at datetimeoffset,
-            last_error nvarchar(max))
-        """;
+    protected override string CreateTableSql(string table) => SchemaScript.SqlServer(OutboxTable.DefaultName, table);
 }

@@ -13,11 +13,5 @@ public sealed class PostgreSqlInboxTests(PostgreSqlServer server) : InboxContrac
     protected override IInboxRetentionStore CreateRetentionStore(InboxTable table) =>
         new PostgreSqlInboxRetentionStore(server.DataSource, table);
 
-    protected override string CreateTableSql(string table) => $"""
-        CREATE TABLE {table} (
-            message_id varchar(256) NOT NULL,
-            consumer varchar(256) NOT NULL,
-            handled_at timestamptz NOT NULL,
-            PRIMARY KEY (message_id, consumer))
-        """;
+    protected override string CreateTableSql(string table) => SchemaScript.PostgreSql(InboxTable.DefaultName, table);
 }

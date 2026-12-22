@@ -298,6 +298,19 @@ public abstract partial class OutboxStoreContract : IAsyncLifetime
         Assert.Equal([free], batch.Select(m => m.Id));
     }
 
+    [Fact]
+    public async Task Running_the_schema_script_again_keeps_the_rows()
+    {
+        var id = await Insert(Now);
+
+        await using (var again = DataSource.CreateCommand(CreateTableSql(_table.Name)))
+        {
+            await again.ExecuteNonQueryAsync(Token);
+        }
+
+        Assert.Equal([id], (await _store.ClaimAsync(10, Now, Now + Claim, Token)).Select(m => m.Id));
+    }
+
     protected abstract SqlOutboxStore CreateStore(OutboxTable table);
 
     protected abstract string CreateTableSql(string table);
