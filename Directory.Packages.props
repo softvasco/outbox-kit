@@ -34,5 +34,7 @@
     <PackageVersion Include="Testcontainers.RabbitMq" Version="4.15.0" />
     <PackageVersion Include="Testcontainers.ServiceBus" Version="4.15.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.1" />
+    <!-- Aspire 13.6.5 still pulls 18.1.0, which has an open advisory -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
