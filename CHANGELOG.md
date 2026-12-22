@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/softvasco/outbox-kit/compare/v0.1.0...v0.2.0) (2026-12-22)
+
+
+### Features
+
+* **efcore:** map the outbox indexes in the model ([a058434](https://github.com/softvasco/outbox-kit/commit/a05843441e63ddd2a399e93ac0c6fb414c707ffd))
+* **schema:** ship the table scripts with their indexes ([4947651](https://github.com/softvasco/outbox-kit/commit/49476519e747adfd3e85c7fc62f28d5a1e5a5711))
+* **schema:** ship the tables with their indexes ([6be72b9](https://github.com/softvasco/outbox-kit/commit/6be72b9565336c2d29634ad651cecd561133477b))
+
+
+### Bug Fixes
+
+* keep creation order for messages made in the same instant ([2cdb66e](https://github.com/softvasco/outbox-kit/commit/2cdb66ec89187951ddba42768c1073db3f9de0ca))
+* keep creation order for messages made in the same instant ([44b9e1c](https://github.com/softvasco/outbox-kit/commit/44b9e1cfdc416858173956a024fb9d4530b50053))
+* **sqlserver:** skip held rows when an index drives cleanup ([1ec91ab](https://github.com/softvasco/outbox-kit/commit/1ec91ab165e9c1898b7f24fac775ab3a6bcf0e86))
+
 ## 0.1.0 (2026-12-18)
 
 
