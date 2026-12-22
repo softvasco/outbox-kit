@@ -9,7 +9,6 @@
       "extra-files": [
         "Directory.Build.props"
       ],
-      "release-as": "0.1.0",
       "bump-minor-pre-major": true
     }
   }
