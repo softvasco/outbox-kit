@@ -39,6 +39,14 @@ flowchart LR
     end
 ```
 
+## Creating the tables
+
+[schema/postgresql.sql](schema/postgresql.sql) and [schema/sqlserver.sql](schema/sqlserver.sql) create the outbox, inbox and parked message tables with their indexes. Copy the one you need into your migrations and drop the tables you don't use; both files are also in the NuGet package, under `schema/`. They skip whatever already exists, so running one on a database from an earlier version only adds the missing indexes.
+
+With EF Core, `AddOutboxMessages` maps the outbox table with the same indexes, so they come with your next migration.
+
+Don't leave the indexes out. With 200,000 sent rows still in the table, a claim of 100 messages took 93 ms on SQL Server without them and 6 ms with them ([docs/performance.md](docs/performance.md), [ADR 10](docs/adr/0010-partial-indexes-instead-of-partitions.md)).
+
 ## Saving a message
 
 With ADO.NET, pass the transaction you already have. The row is written on its connection, so it commits or rolls back with your own writes:
@@ -159,7 +167,7 @@ builder.Services.AddSingleton<IInboxRetentionStore>(new SqlServerInboxRetentionS
 builder.Services.AddInboxRetention(o => o.RetainFor = TimeSpan.FromDays(14));
 ```
 
-Once a row is gone, a copy of that message arriving later is handled again. So `RetainFor` has to be longer than any message can still turn up after its first delivery: the outbox's retries (minutes with the defaults), a dead-lettered message someone requeues days later, or a broker redelivering after a long outage. The default is 14 days. An index on `handled_at` keeps the delete from scanning the table.
+Once a row is gone, a copy of that message arriving later is handled again. So `RetainFor` has to be longer than any message can still turn up after its first delivery: the outbox's retries (minutes with the defaults), a dead-lettered message someone requeues days later, or a broker redelivering after a long outage. The default is 14 days. The index on `handled_at` in the schema script keeps the delete from scanning the table.
 
 ## Transports
 
@@ -238,24 +246,6 @@ The id is recorded before the handler runs. A second delivery arriving at the sa
 
 A handler that gives the same result the second time on its own, such as an upsert by business id or an update guarded by status, doesn't need the inbox. [ADR 7](docs/adr/0007-inbox-or-natural-idempotency.md) says when to use which.
 
-The table:
-
-```sql
--- SQL Server
-CREATE TABLE inbox_messages (
-    message_id nvarchar(256) NOT NULL,
-    consumer nvarchar(256) NOT NULL,
-    handled_at datetimeoffset NOT NULL,
-    PRIMARY KEY (message_id, consumer));
-
--- PostgreSQL
-CREATE TABLE inbox_messages (
-    message_id varchar(256) NOT NULL,
-    consumer varchar(256) NOT NULL,
-    handled_at timestamptz NOT NULL,
-    PRIMARY KEY (message_id, consumer));
-```
-
 On PostgreSQL a duplicate key fails the whole transaction, so the insert uses `ON CONFLICT DO NOTHING` instead of catching the error. On SQL Server the existence check runs `WITH (UPDLOCK, HOLDLOCK)`, because under read committed snapshot a plain check doesn't see the first delivery's uncommitted row, and the second insert would then fail on the primary key instead of returning false.
 
 ## Poison messages
@@ -273,18 +263,6 @@ await transaction.CommitAsync(ct);
 ```
 
 Once the handler is fixed, `ListAsync("billing", 50)` shows what's waiting and `ReplayAsync` runs the handler on one message, through the inbox and in the same transaction that removes it. To drop a message, `TakeAsync` it and commit. [ADR 6](docs/adr/0006-park-poison-messages-in-the-consumer-database.md) explains why this lives next to the inbox and not in the broker.
-
-```sql
--- SQL Server (PostgreSQL: varchar, text and timestamptz)
-CREATE TABLE parked_messages (
-    message_id nvarchar(256) NOT NULL,
-    consumer nvarchar(256) NOT NULL,
-    type nvarchar(256) NOT NULL,
-    payload nvarchar(max) NOT NULL,
-    error nvarchar(max) NOT NULL,
-    parked_at datetimeoffset NOT NULL,
-    PRIMARY KEY (message_id, consumer));
-```
 
 ## Testing without a broker
 
