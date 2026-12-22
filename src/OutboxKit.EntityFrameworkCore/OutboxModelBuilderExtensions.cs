@@ -4,6 +4,13 @@ namespace OutboxKit.EntityFrameworkCore;
 
 public static class OutboxModelBuilderExtensions
 {
+    private const string Pending = "dispatched_at IS NULL AND dead_lettered_at IS NULL";
+
+    private static readonly string[] PendingColumns = ["DispatchedAt", "DeadLetteredAt"];
+
+    // what IncludeProperties sets; spelled out so PostgreSQL users don't get the SQL Server provider
+    private const string SqlServerInclude = "SqlServer:Include";
+
     /// <summary>Maps <see cref="OutboxMessage"/> to the outbox table, so rows are saved by the same SaveChanges as your entities.</summary>
     public static ModelBuilder AddOutboxMessages(this ModelBuilder modelBuilder, OutboxTable? table = null)
     {
@@ -29,6 +36,14 @@ public static class OutboxModelBuilderExtensions
             message.Property<DateTimeOffset?>("DispatchedAt").HasColumnName("dispatched_at");
             message.Property<DateTimeOffset?>("DeadLetteredAt").HasColumnName("dead_lettered_at");
             message.Property<string?>("LastError").HasColumnName("last_error");
+
+            // the same indexes as the scripts in schema/, which say what each one is for
+            message.HasIndex(m => new { m.CreatedAt, m.Id }).HasDatabaseName($"{name}_pending").HasFilter(Pending);
+            message.HasIndex(m => new { m.OrderingKey, m.CreatedAt, m.Id })
+                .HasDatabaseName($"{name}_pending_key")
+                .HasFilter(Pending)
+                .HasAnnotation(SqlServerInclude, PendingColumns);
+            message.HasIndex("DispatchedAt").HasDatabaseName($"{name}_dispatched").HasFilter("dispatched_at IS NOT NULL");
         });
 
         return modelBuilder;
