@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using OutboxKit.Stores;
+using OutboxKit.Tests;
 using Testcontainers.MsSql;
 
 namespace OutboxKit.Benchmarks;
@@ -40,18 +41,5 @@ public class SqlServerDispatchBenchmarks : DispatchBenchmarks
     protected override IOutboxStore CreateStore(DbDataSource dataSource, OutboxTable table) =>
         new SqlServerOutboxStore(dataSource, table);
 
-    protected override string CreateTableSql(string table) => $"""
-        CREATE TABLE {table} (
-            id uniqueidentifier PRIMARY KEY,
-            type nvarchar(256) NOT NULL,
-            payload nvarchar(max) NOT NULL,
-            created_at datetimeoffset NOT NULL,
-            ordering_key nvarchar(256),
-            trace_parent varchar(55),
-            claimed_until datetimeoffset,
-            dispatched_at datetimeoffset,
-            attempts int NOT NULL DEFAULT 0,
-            dead_lettered_at datetimeoffset,
-            last_error nvarchar(max))
-        """;
+    protected override string CreateTableSql(string table) => SchemaScript.SqlServer(OutboxTable.DefaultName, table);
 }

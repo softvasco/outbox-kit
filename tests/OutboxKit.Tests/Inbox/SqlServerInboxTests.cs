@@ -13,11 +13,5 @@ public sealed class SqlServerInboxTests(SqlServer server) : InboxContract, IClas
     protected override IInboxRetentionStore CreateRetentionStore(InboxTable table) =>
         new SqlServerInboxRetentionStore(server.DataSource, table);
 
-    protected override string CreateTableSql(string table) => $"""
-        CREATE TABLE {table} (
-            message_id nvarchar(256) NOT NULL,
-            consumer nvarchar(256) NOT NULL,
-            handled_at datetimeoffset NOT NULL,
-            PRIMARY KEY (message_id, consumer))
-        """;
+    protected override string CreateTableSql(string table) => SchemaScript.SqlServer(InboxTable.DefaultName, table);
 }

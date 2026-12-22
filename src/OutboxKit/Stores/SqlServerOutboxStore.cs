@@ -12,10 +12,12 @@ public sealed class SqlServerOutboxStore(DbDataSource dataSource, OutboxTable ta
         ORDER BY dead_lettered_at, id
         """;
 
-    // small batches and ROWLOCK keep the engine from escalating to a table lock under the relays
+    // small batches and ROWLOCK keep the engine from escalating to a table lock under the relays.
+    // The ids come from a subquery because READPAST only skips locks on what is read: a delete driven by an
+    // index on dispatched_at never reads the row itself, so it would wait for whoever holds it.
     private static string DeleteDispatchedSql(string table) => $"""
-        DELETE TOP (@batch_size) FROM {table} WITH (ROWLOCK, READPAST)
-        WHERE dispatched_at < @cutoff
+        DELETE FROM {table} WITH (ROWLOCK, READPAST)
+        WHERE id IN (SELECT TOP (@batch_size) id FROM {table} WHERE dispatched_at < @cutoff)
         """;
 
     // UPDLOCK holds what it reads, READPAST skips rows another relay holds, ROWLOCK avoids page locks

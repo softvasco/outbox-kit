@@ -12,6 +12,10 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\tests\OutboxKit.Tests\SchemaScript.cs" Link="SchemaScript.cs" />
+    <None Include="..\..\schema\*.sql" Link="schema\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\OutboxKit\OutboxKit.csproj" />
   </ItemGroup>
 </Project>

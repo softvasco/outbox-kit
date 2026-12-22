@@ -32,18 +32,5 @@ public sealed class PostgreSqlOutboxStoreTests(PostgreSqlServer server) : Outbox
 
     protected override SqlOutboxStore CreateStore(OutboxTable table) => new PostgreSqlOutboxStore(server.DataSource, table);
 
-    protected override string CreateTableSql(string table) => $"""
-        CREATE TABLE {table} (
-            id uuid PRIMARY KEY,
-            type varchar(256) NOT NULL,
-            payload text NOT NULL,
-            created_at timestamptz NOT NULL,
-            ordering_key varchar(256),
-            trace_parent varchar(55),
-            claimed_until timestamptz,
-            dispatched_at timestamptz,
-            attempts int NOT NULL DEFAULT 0,
-            dead_lettered_at timestamptz,
-            last_error text)
-        """;
+    protected override string CreateTableSql(string table) => SchemaScript.PostgreSql(OutboxTable.DefaultName, table);
 }
