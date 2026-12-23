@@ -27,7 +27,7 @@ Options:
 ## Consequences
 
 - A claim of 100 with 200,000 sent rows in the table went from 39 to 3 ms on PostgreSQL and from 93 to 6 ms on SQL Server ([performance.md](../performance.md)).
-- Every message writes to more indexes: two on insert, and all three when it is marked sent. I haven't measured what that adds to an insert yet.
+- Every message writes to more indexes: two on insert, and all three when it is marked sent. On an insert that turned out too small to measure: with and without them, one message takes the same time within the spread of the runs (2026-12-23, [performance.md](../performance.md)).
 - On SQL Server, filtered indexes need `QUOTED_IDENTIFIER ON` in every session that writes to the table. SqlClient sets it; `sqlcmd` and old stored procedures may not.
 - The retention delete on SQL Server had to change. Once an index on `dispatched_at` drove it, `READPAST` no longer skipped a row another transaction held: it only skips locks on what the query reads, and the delete went from the index entry straight to the locked row. It now picks the ids first and reads the rows by key.
 - If a table ever gets so big that deleting sent rows in batches can't keep up, partitions are worth another look.

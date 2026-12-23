@@ -19,6 +19,25 @@ Measured on 2026-12-22, AMD Ryzen 7 7840HS, Windows 11, .NET 10.0.16, Docker Des
 
 Without the indexes both engines read the whole table twice, once for the candidates and once for the key check. With them PostgreSQL walks `outbox_messages_pending` in order and looks up each row's key in `outbox_messages_pending_key`. SQL Server does the same, but only because the key index includes `dispatched_at` and `dead_lettered_at`. Without those two columns it went back to the table for every row to read values the filter already guarantees are null, and in my first try the claim took about 23 ms instead of 6.
 
+## Saving a message with the business transaction
+
+What a message adds to a transaction that was going to commit anyway: open a pooled connection, insert one order, commit, with zero, one or ten messages enqueued through `AdoNetOutbox` before the commit.
+
+| | Order only | One message | Ten messages |
+|---|---:|---:|---:|
+| PostgreSQL 18, no outbox indexes | 0.96 ms (sd 0.09) | 1.75 ms (sd 0.28) | 5.60 ms (sd 0.10) |
+| PostgreSQL 18, with them | 0.89 ms (sd 0.03) | 1.40 ms (sd 0.04) | 5.81 ms (sd 0.24) |
+| SQL Server 2022, no outbox indexes | 3.01 ms (sd 0.32) | 3.84 ms (sd 0.44) | 10.79 ms (sd 1.45) |
+| SQL Server 2022, with them | 3.07 ms (sd 0.43) | 4.10 ms (sd 0.73) | 9.20 ms (sd 0.33) |
+
+```bash
+dotnet run -c Release --project benchmarks/OutboxKit.Benchmarks -- --filter '*EnqueueBenchmarks*'
+```
+
+Measured on 2026-12-23, same laptop and versions as above, mean of 20 iterations of 128 transactions after 5 warmups. It is the second of two runs; in the first one SQL Server was slower and noisier, and the conclusions were the same.
+
+A message costs about 0.5 ms on PostgreSQL and 1 ms on SQL Server, and ten cost about ten times that, because each one is its own insert and its own round trip. The three indexes don't show: the difference between the two rows is smaller than the spread, and in both directions. So there is no reason to leave them out to save time on the write side. If you enqueue many messages per transaction, the round trips are what to go after.
+
 ## Dispatch throughput
 
 How long one relay takes to send 2,000 messages, by batch size. The transport discards every message, so this is the database side only: claiming a batch, then marking each message dispatched after its send. A real broker adds its own time per message.
