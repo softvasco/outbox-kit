@@ -8,6 +8,13 @@
     <PackageReference Include="Aspire.Hosting.Dotnet" />
     <PackageReference Include="Aspire.Hosting.PostgreSQL" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Npgsql" VersionOverride="8.0.9" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" VersionOverride="1.22.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" VersionOverride="1.22.0" />
+    <PackageReference Include="RabbitMQ.Client" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 </Project>
