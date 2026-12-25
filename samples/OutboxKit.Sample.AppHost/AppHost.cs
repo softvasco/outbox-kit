@@ -5,14 +5,14 @@ var orders = postgres.AddDatabase("orders");
 var billing = postgres.AddDatabase("billing");
 var rabbitMq = builder.AddRabbitMQ("rabbitmq").WithManagementPlugin();
 
-builder.AddProject<Projects.OutboxKit_Sample_OrdersApi>("orders-api")
+builder.AddDotnetProject("orders-api", "../OutboxKit.Sample.OrdersApi/OutboxKit.Sample.OrdersApi.csproj")
     .WithReference(orders)
     .WithReference(rabbitMq)
     .WaitFor(orders)
     .WaitFor(rabbitMq)
     .WithHttpHealthCheck("/health");
 
-builder.AddProject<Projects.OutboxKit_Sample_Billing>("billing-consumer")
+builder.AddDotnetProject("billing-consumer", "../OutboxKit.Sample.Billing/OutboxKit.Sample.Billing.csproj")
     .WithReference(billing)
     .WithReference(rabbitMq)
     .WaitFor(billing)

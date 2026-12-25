@@ -24,6 +24,9 @@ updates:
       # test packages move together and rarely break anything
       test:
         patterns: ["xunit*", "Microsoft.Testing.*", "Microsoft.Extensions.TimeProvider.Testing"]
+      # a new Aspire major needs code changes, so it gets a PR of its own
+      aspire:
+        patterns: ["Aspire.*"]
       everything-else:
         patterns: ["*"]
   - package-ecosystem: github-actions
