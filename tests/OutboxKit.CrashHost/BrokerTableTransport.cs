@@ -16,12 +16,17 @@ public sealed class BrokerTableTransport(NpgsqlDataSource dataSource, string tab
     }
 }
 
-/// <summary>Lets the broker have the message, then takes the process down before the row is marked as sent.</summary>
-public sealed class KillAfterSend(IMessageTransport inner) : IMessageTransport
+/// <summary>Lets the broker have the messages, then takes the process down before the last row is marked as sent.</summary>
+public sealed class KillAfterSend(IMessageTransport inner, int sends = 1) : IMessageTransport
 {
+    private int _sent;
+
     public async Task SendAsync(OutboxMessage message, CancellationToken cancellationToken)
     {
         await inner.SendAsync(message, cancellationToken);
-        Environment.FailFast("crash host: killed after the send, before the row was marked");
+        if (++_sent == sends)
+        {
+            Environment.FailFast("crash host: killed after the send, before the row was marked");
+        }
     }
 }

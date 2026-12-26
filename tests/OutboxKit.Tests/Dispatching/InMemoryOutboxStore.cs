@@ -11,6 +11,8 @@ internal class InMemoryOutboxStore : IOutboxStore
 
     public List<(Guid Id, DateTimeOffset At, string Reason)> DeadLettered { get; } = [];
 
+    public List<int> MarkedTogether { get; } = [];
+
     public int? LastBatchSize { get; private set; }
 
     public DateTimeOffset? LastClaimedUntil { get; private set; }
@@ -50,6 +52,19 @@ internal class InMemoryOutboxStore : IOutboxStore
     {
         Remove(message);
         Dispatched.Add((message.Id, dispatchedAt));
+        return Task.CompletedTask;
+    }
+
+    public Task MarkDispatchedAsync(
+        IReadOnlyCollection<OutboxMessage> messages, DateTimeOffset dispatchedAt, CancellationToken cancellationToken)
+    {
+        MarkedTogether.Add(messages.Count);
+        foreach (var message in messages)
+        {
+            Remove(message);
+            Dispatched.Add((message.Id, dispatchedAt));
+        }
+
         return Task.CompletedTask;
     }
 

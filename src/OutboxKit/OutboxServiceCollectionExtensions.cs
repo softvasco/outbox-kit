@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace OutboxKit;
@@ -18,13 +19,20 @@ public static class OutboxServiceCollectionExtensions
 
         services.AddOptions<OutboxDispatcherOptions>()
             .Configure(options => configure?.Invoke(options))
-            .Validate(options => options.IsValid, "PollingInterval and ClaimDuration must be positive, BatchSize at least 1, Retry.MaxAttempts at least 1, and 0 < Retry.FirstDelay <= Retry.MaxDelay.")
+            .Validate(options => options.IsValid, "PollingInterval and ClaimDuration must be positive, BatchSize and MarkBatchSize at least 1, Retry.MaxAttempts at least 1, and 0 < Retry.FirstDelay <= Retry.MaxDelay.")
             .ValidateOnStart();
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(provider => provider.GetRequiredService<IOptions<OutboxDispatcherOptions>>().Value.Retry);
         services.TryAddSingleton(provider => new OutboxMetrics(provider.GetService<IMeterFactory>()));
-        services.TryAddSingleton<OutboxDispatcher>();
+        services.TryAddSingleton(provider => new OutboxDispatcher(
+            provider.GetRequiredService<IOutboxStore>(),
+            provider.GetRequiredService<IMessageTransport>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<OutboxRetryPolicy>(),
+            provider.GetService<ILogger<OutboxDispatcher>>(),
+            provider.GetRequiredService<OutboxMetrics>(),
+            provider.GetRequiredService<IOptions<OutboxDispatcherOptions>>().Value.MarkBatchSize));
         services.AddHostedService<OutboxDispatcherService>();
         return services;
     }
