@@ -1,11 +1,22 @@
 using System.Data.Common;
+using System.Text.Json;
 
 namespace OutboxKit.Stores;
 
 /// <summary>Claims batches on SQL Server. Pass <c>SqlClientFactory.Instance.CreateDataSource(connectionString)</c>.</summary>
 public sealed class SqlServerOutboxStore(DbDataSource dataSource, OutboxTable table)
-    : SqlOutboxStore(dataSource, table, ClaimSql, DeleteDispatchedSql, ListDeadLetteredSql)
+    : SqlOutboxStore(dataSource, table, ClaimSql, MarkManyDispatchedSql, DeleteDispatchedSql, ListDeadLetteredSql)
 {
+    private protected override object IdList(Guid[] ids) => JsonSerializer.Serialize(ids);
+
+    // SQL Server only guesses how many ids are in the list. The join hint keeps it on key lookups whatever
+    // it guesses; a scan would wait for rows other relays hold.
+    private static string MarkManyDispatchedSql(string table) => $"""
+        UPDATE m SET dispatched_at = @dispatched_at, claimed_until = NULL
+        FROM OPENJSON(@ids) WITH (id uniqueidentifier '$') sent
+        INNER LOOP JOIN {table} m WITH (ROWLOCK) ON m.id = sent.id
+        """;
+
     private static string ListDeadLetteredSql(string table) => $"""
         SELECT TOP (@limit) {DeadLetterColumns} FROM {table}
         WHERE dead_lettered_at IS NOT NULL

@@ -10,6 +10,7 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
     private readonly string _claim;
     private readonly string _deleteDispatched;
     private readonly string _markDispatched;
+    private readonly string _markManyDispatched;
     private readonly string _markFailed;
     private readonly string _markDeadLettered;
     private readonly string _backlog;
@@ -22,6 +23,7 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
         DbDataSource dataSource,
         OutboxTable table,
         Func<string, string> claimSql,
+        Func<string, string> markManyDispatchedSql,
         Func<string, string> deleteDispatchedSql,
         Func<string, string> listDeadLetteredSql)
     {
@@ -32,6 +34,7 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
         _claim = claimSql(table.Name);
         _deleteDispatched = deleteDispatchedSql(table.Name);
         _markDispatched = $"UPDATE {table.Name} SET dispatched_at = @dispatched_at, claimed_until = NULL WHERE id = @id";
+        _markManyDispatched = markManyDispatchedSql(table.Name);
 
         // the retry time goes in claimed_until, so the claim query needs no second condition for it
         _markFailed = $"UPDATE {table.Name} SET attempts = attempts + 1, claimed_until = @retry_at, last_error = @error WHERE id = @id";
@@ -45,6 +48,9 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
             + "WHERE id = @id AND dead_lettered_at IS NOT NULL";
         _discardDeadLettered = $"DELETE FROM {table.Name} WHERE id = @id AND dead_lettered_at IS NOT NULL";
     }
+
+    // one parameter whatever the count, so every group size shares a plan
+    private protected abstract object IdList(Guid[] ids);
 
     // claimed or not, an older pending message holds its key, so two relays never share one
     private protected const string DeadLetterColumns =
@@ -114,6 +120,21 @@ public abstract class SqlOutboxStore : IOutboxStore, IOutboxRetentionStore, IOut
         await using var command = _dataSource.CreateCommand(_markDispatched);
         command.Add("@dispatched_at", dispatchedAt);
         command.Add("@id", message.Id);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task MarkDispatchedAsync(
+        IReadOnlyCollection<OutboxMessage> messages, DateTimeOffset dispatchedAt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Count == 0)
+        {
+            return;
+        }
+
+        await using var command = _dataSource.CreateCommand(_markManyDispatched);
+        command.Add("@dispatched_at", dispatchedAt);
+        command.Add("@ids", IdList([.. messages.Select(m => m.Id)]));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
