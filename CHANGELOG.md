@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/softvasco/outbox-kit/compare/v0.2.0...v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **dispatcher:** mark sent messages in groups ([db3763e](https://github.com/softvasco/outbox-kit/commit/db3763e154bf294892dc4fffa9d42c144ce1ddf7))
+* **dispatcher:** mark sent messages in groups when asked ([d8892a4](https://github.com/softvasco/outbox-kit/commit/d8892a46ad276a5103c2b0b85d7012579cc751c4))
+* **stores:** mark several messages in one statement ([f6b9b39](https://github.com/softvasco/outbox-kit/commit/f6b9b397ea2fac7bbd39d4b29857b0720ea5c5da))
+
 ## [0.2.0](https://github.com/softvasco/outbox-kit/compare/v0.1.0...v0.2.0) (2026-12-22)
 
 
