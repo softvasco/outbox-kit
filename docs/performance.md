@@ -40,27 +40,35 @@ A message costs about 0.5 ms on PostgreSQL and 1 ms on SQL Server, and ten cost 
 
 ## Dispatch throughput
 
-How long one relay takes to send 2,000 messages, by batch size. The transport discards every message, so this is the database side only: claiming a batch, then marking each message dispatched after its send. A real broker adds its own time per message.
+How long one relay takes to send 2,000 messages, by batch size and by how many sent messages it marks in one statement (`MarkBatchSize`). The transport discards every message, so this is the database side only: claiming a batch and marking what was sent. A real broker adds its own time per message.
 
-Each run drains the whole table, so every iteration refills it and there is one warmup run and ten measured runs (`RunStrategy.Monitoring`). Both databases run in Testcontainers on the same laptop: PostgreSQL 18 and SQL Server 2022 with `READ_COMMITTED_SNAPSHOT` on.
+Each run drains the whole table, so every iteration refills it and there is one warmup run and ten measured runs (`RunStrategy.Monitoring`). Both databases run in Testcontainers on the same laptop, with the indexes from `schema/`: PostgreSQL 18 and SQL Server 2022 with `READ_COMMITTED_SNAPSHOT` on.
 
 ```bash
-dotnet run -c Release --project benchmarks/OutboxKit.Benchmarks -- --filter '*'
+dotnet run -c Release --project benchmarks/OutboxKit.Benchmarks -- --filter '*DispatchBenchmarks*'
 ```
 
-Measured on 2026-11-13, before the tables had any index besides the primary key, AMD Ryzen 7 7840HS, Windows 11, .NET 10.0.15, Docker Desktop. Times are the median of the ten runs.
+Measured on 2026-12-26, AMD Ryzen 7 7840HS, Windows 11, .NET 10.0.16, Docker Desktop. Times are the mean of the ten runs.
 
-| Batch size | PostgreSQL | msg/s | SQL Server | msg/s |
-|-----------:|-----------:|------:|-----------:|------:|
-| 1          | 3.42 s     | 584   | 11.09 s    | 180   |
-| 10         | 1.49 s     | 1,344 | 3.85 s     | 519   |
-| 100        | 3.29 s     | 608   | 3.62 s     | 552   |
-| 500        | 1.74 s     | 1,151 | 2.91 s     | 686   |
+| Batch size | Marked together | PostgreSQL | msg/s | SQL Server | msg/s |
+|-----------:|----------------:|-----------:|------:|-----------:|------:|
+| 1          | 1               | 3.26 s (sd 0.07) | 614   | 6.58 s (sd 0.13) | 304    |
+| 10         | 1               | 1.51 s (sd 0.04) | 1,324 | 3.40 s (sd 0.06) | 588    |
+| 10         | 10              | 0.53 s (sd 0.01) | 3,791 | 0.87 s (sd 0.09) | 2,302  |
+| 100        | 1               | 1.36 s (sd 0.08) | 1,476 | 3.11 s (sd 0.14) | 643    |
+| 100        | 10              | 0.36 s (sd 0.00) | 5,517 | 0.52 s (sd 0.04) | 3,856  |
+| 100        | 100             | 0.27 s (sd 0.01) | 7,544 | 0.22 s (sd 0.01) | 8,929  |
+| 500        | 1               | 1.37 s (sd 0.09) | 1,465 | 3.00 s (sd 0.10) | 668    |
+| 500        | 500             | 0.26 s (sd 0.01) | 7,788 | 0.12 s (sd 0.01) | 16,393 |
 
 ### What the numbers say
 
-On SQL Server, going from 1 to 10 is three times faster and the gains stop there. A batch only saves the claim query. Every message still costs its own `UPDATE` to mark it dispatched, and that round trip is most of what is left at 10 and above. Marking a batch in one statement is the obvious next step; it changes what a crash in the middle of a batch resends, so it needs its own tests first.
+A bigger batch on its own stops helping at 10. It only saves claim queries, and each message still costs an `UPDATE` and a round trip. Marking the group together takes those away: at a batch of 100 it is 5 times faster on PostgreSQL and 14 times on SQL Server.
 
-PostgreSQL doesn't get faster in a straight line: 10 and 500 are the fastest and 100 is as slow as 1. I haven't found why yet. The first two runs at batch size 10 took 21 s and 15 s, and the other eight about 1.5 s, in this run and in an earlier one, which looks like the claim query's plan changing after the first few executions. Until that is explained, take the PostgreSQL column as one measurement on one machine, not a rule for picking a batch size.
+Most of that comes with a small group. Marking 10 at a time already gives 4 times on PostgreSQL and 6 on SQL Server, and a relay that dies resends 10 messages at most instead of 100. That is where I'd start. The default is still 1, for the reasons in [ADR 11](adr/0011-mark-sent-messages-in-groups.md).
+
+Against a real broker the gain is smaller, because the send takes most of the time. If a send takes 5 ms, 2,000 of them take 10 s, and saving one second of updates is about 10%.
+
+The first version of this table (2026-11-13, only a primary key on the table) had two odd results on PostgreSQL: the first runs at a batch of 10 took 15 to 21 s, and a batch of 100 was as slow as one of 1. Neither shows up with the indexes in place. I never confirmed the cause, but a claim query switching plans fits both.
 
 The raw BenchmarkDotNet reports are not committed; run the command above to get them for your own machine.

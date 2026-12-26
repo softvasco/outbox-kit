@@ -50,13 +50,15 @@ The dispatcher marks a message dispatched after the transport says the send work
 
 | What happens | Why it's sent again |
 | --- | --- |
-| The process dies right after the send | The row is still pending and its claim runs out |
+| The process dies right after the send | The row is still pending and its claim runs out. With `MarkBatchSize` above 1, so are the messages sent just before it |
 | The `UPDATE` that marks it dispatched fails (database down, failover) | Same as above |
 | The send times out but the broker did get the message (a frozen broker that wakes up does this) | The dispatcher counts a failure and retries after the backoff |
 | The host shuts down while a send is in flight | A cancelled send isn't counted as a failure; the message waits for its claim to run out |
 | A send takes longer than `ClaimDuration` | Another relay can claim the message and send it while the first send is still going |
 
 The first four are normal and cheap: the duplicate comes some seconds later, and messages for the same ordering key still arrive in order, because the next one for that key isn't claimed until the earlier one is marked dispatched ([ADR 4](adr/0004-ordering-per-key-in-the-claim-query.md)).
+
+How many come twice after a crash depends on `MarkBatchSize`: at most that many, one by default. A failed send, a shutdown or a claim that runs out marks what was already sent first, so only a dead process or a failed `UPDATE` repeats the group ([ADR 11](adr/0011-mark-sent-messages-in-groups.md)).
 
 The last one is the one to avoid. The dispatcher won't start a send once its claim has run out, but it can't stop one that's already in flight. If the second relay sends the message and then the next one for the same key, the slow first send can land after both, so the consumer sees A, B, A. Keep `ClaimDuration` well above the slowest send you expect (the default is 30 seconds), and give the transport a timeout shorter than that.
 
