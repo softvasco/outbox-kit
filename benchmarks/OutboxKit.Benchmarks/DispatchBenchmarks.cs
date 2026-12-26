@@ -14,11 +14,8 @@ public abstract class DispatchBenchmarks
 
     private readonly OutboxTable _table = new();
     private DbDataSource _dataSource = null!;
-    private OutboxDispatcher _dispatcher = null!;
+    private IOutboxStore _store = null!;
     private AdoNetOutbox _outbox = null!;
-
-    [Params(1, 10, 100, 500)]
-    public int BatchSize { get; set; }
 
     [GlobalSetup]
     public async Task StartDatabase()
@@ -29,7 +26,7 @@ public abstract class DispatchBenchmarks
 
         var registry = new MessageTypeRegistry([MessageTypeRegistration.For<PaymentAccepted>("payment.accepted")]);
         _outbox = new AdoNetOutbox(new OutboxMessageFactory(registry, new JsonMessageSerializer(), TimeProvider.System), _table);
-        _dispatcher = new OutboxDispatcher(CreateStore(_dataSource, _table), new DiscardingTransport(), TimeProvider.System);
+        _store = CreateStore(_dataSource, _table);
     }
 
     [GlobalCleanup]
@@ -40,11 +37,21 @@ public abstract class DispatchBenchmarks
 
     // the time for the whole table, so messages per second is Messages divided by the mean
     [Benchmark]
-    public async Task<int> DispatchAll()
+    [Arguments(1, 1)]
+    [Arguments(10, 1)]
+    [Arguments(10, 10)]
+    [Arguments(100, 1)]
+    [Arguments(100, 10)]
+    [Arguments(100, 100)]
+    [Arguments(500, 1)]
+    [Arguments(500, 500)]
+    public async Task<int> DispatchAll(int batchSize, int markBatchSize)
     {
+        var dispatcher = new OutboxDispatcher(
+            _store, new DiscardingTransport(), TimeProvider.System, markBatchSize: markBatchSize);
         var total = 0;
         int sent;
-        while ((sent = await _dispatcher.DispatchBatchAsync(BatchSize, ClaimDuration, CancellationToken.None)) > 0)
+        while ((sent = await dispatcher.DispatchBatchAsync(batchSize, ClaimDuration, CancellationToken.None)) > 0)
         {
             total += sent;
         }

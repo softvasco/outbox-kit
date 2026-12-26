@@ -4,8 +4,13 @@ namespace OutboxKit.Stores;
 
 /// <summary>Claims batches on PostgreSQL. Pass an NpgsqlDataSource.</summary>
 public sealed class PostgreSqlOutboxStore(DbDataSource dataSource, OutboxTable table)
-    : SqlOutboxStore(dataSource, table, ClaimSql, DeleteDispatchedSql, ListDeadLetteredSql)
+    : SqlOutboxStore(dataSource, table, ClaimSql, MarkManyDispatchedSql, DeleteDispatchedSql, ListDeadLetteredSql)
 {
+    private protected override object IdList(Guid[] ids) => ids;
+
+    private static string MarkManyDispatchedSql(string table) =>
+        $"UPDATE {table} SET dispatched_at = @dispatched_at, claimed_until = NULL WHERE id = ANY(@ids)";
+
     private static string ListDeadLetteredSql(string table) => $"""
         SELECT {DeadLetterColumns} FROM {table}
         WHERE dead_lettered_at IS NOT NULL

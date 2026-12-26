@@ -47,6 +47,24 @@ public sealed class OutboxServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public async Task The_mark_batch_size_from_the_options_reaches_the_dispatcher()
+    {
+        var store = new InMemoryOutboxStore();
+        store.Add();
+        store.Add();
+        await using var provider = new ServiceCollection()
+            .AddSingleton<IOutboxStore>(store)
+            .AddSingleton<IMessageTransport>(new RecordingTransport())
+            .AddOutboxDispatcher(o => o.MarkBatchSize = 2)
+            .BuildServiceProvider();
+
+        await provider.GetRequiredService<OutboxDispatcher>()
+            .DispatchBatchAsync(10, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        Assert.Equal([2], store.MarkedTogether);
+    }
+
+    [Fact]
     public void A_retry_policy_that_never_sends_is_refused_on_resolve()
     {
         using var provider = Services().AddOutboxDispatcher(o => o.Retry = new OutboxRetryPolicy { MaxAttempts = 0 }).BuildServiceProvider();

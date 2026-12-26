@@ -3,10 +3,10 @@ using OutboxKit;
 using OutboxKit.CrashHost;
 using OutboxKit.Stores;
 
-// usage: OutboxKit.CrashHost <before-commit|after-commit|after-claim|after-send> <connection string> <outbox table> <orders table> <broker table>
+// usage: OutboxKit.CrashHost <before-commit|after-commit|after-claim|after-send|after-three-sends> <connection string> <outbox table> <orders table> <broker table>
 if (args.Length != 5)
 {
-    Console.Error.WriteLine("usage: OutboxKit.CrashHost <before-commit|after-commit|after-claim|after-send> <connection string> <outbox table> <orders table> <broker table>");
+    Console.Error.WriteLine("usage: OutboxKit.CrashHost <before-commit|after-commit|after-claim|after-send|after-three-sends> <connection string> <outbox table> <orders table> <broker table>");
     return 2;
 }
 
@@ -50,6 +50,13 @@ switch (mode)
         var transport = new KillAfterSend(new BrokerTableTransport(dataSource, brokerTable));
         var dispatcher = new OutboxDispatcher(new PostgreSqlOutboxStore(dataSource, outboxTable), transport, TimeProvider.System);
         await dispatcher.DispatchBatchAsync(10, TimeSpan.FromSeconds(30), CancellationToken.None);
+        break;
+
+    case "after-three-sends":
+        var threeSends = new KillAfterSend(new BrokerTableTransport(dataSource, brokerTable), sends: 3);
+        var grouping = new OutboxDispatcher(
+            new PostgreSqlOutboxStore(dataSource, outboxTable), threeSends, TimeProvider.System, markBatchSize: 10);
+        await grouping.DispatchBatchAsync(10, TimeSpan.FromSeconds(30), CancellationToken.None);
         break;
 
     default:

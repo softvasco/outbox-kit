@@ -9,6 +9,18 @@ public interface IOutboxStore
 
     Task MarkDispatchedAsync(OutboxMessage message, DateTimeOffset dispatchedAt, CancellationToken cancellationToken);
 
+    /// <summary>Marks several messages at once. Without an override it marks them one by one.</summary>
+    async Task MarkDispatchedAsync(
+        IReadOnlyCollection<OutboxMessage> messages, DateTimeOffset dispatchedAt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+
+        foreach (var message in messages)
+        {
+            await MarkDispatchedAsync(message, dispatchedAt, cancellationToken);
+        }
+    }
+
     /// <summary>Counts a failed send; no relay takes the message again before retryAt.</summary>
     Task MarkFailedAsync(OutboxMessage message, DateTimeOffset retryAt, string reason, CancellationToken cancellationToken);
 

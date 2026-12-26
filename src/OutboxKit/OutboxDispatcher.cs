@@ -13,6 +13,7 @@ public sealed partial class OutboxDispatcher
     private readonly OutboxRetryPolicy _retry;
     private readonly ILogger _logger;
     private readonly OutboxMetrics _metrics;
+    private readonly int _markBatchSize;
     private long _lastBatchTicks;
 
     public OutboxDispatcher(
@@ -21,11 +22,13 @@ public sealed partial class OutboxDispatcher
         TimeProvider timeProvider,
         OutboxRetryPolicy? retry = null,
         ILogger<OutboxDispatcher>? logger = null,
-        OutboxMetrics? metrics = null)
+        OutboxMetrics? metrics = null,
+        int markBatchSize = 1)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentOutOfRangeException.ThrowIfLessThan(markBatchSize, 1);
 
         retry ??= new OutboxRetryPolicy();
         retry.Validate();
@@ -35,6 +38,7 @@ public sealed partial class OutboxDispatcher
         _retry = retry;
         _logger = logger ?? NullLogger<OutboxDispatcher>.Instance;
         _metrics = metrics ?? new OutboxMetrics();
+        _markBatchSize = markBatchSize;
         _lastBatchTicks = timeProvider.GetUtcNow().UtcTicks;
     }
 
@@ -52,6 +56,7 @@ public sealed partial class OutboxDispatcher
         var batch = await _store.ClaimAsync(batchSize, now, claimedUntil, cancellationToken);
 
         var sent = 0;
+        var unmarked = new List<(OutboxMessage Message, DateTimeOffset SentAt)>(Math.Min(_markBatchSize, batch.Count));
         foreach (var message in batch)
         {
             // past the claim another relay may own the rest of the batch, and sending it here would double it
@@ -65,8 +70,14 @@ public sealed partial class OutboxDispatcher
             {
                 await _transport.SendAsync(message, cancellationToken);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                await MarkSentAsync(unmarked);
+                throw;
+            }
+            catch (Exception exception)
+            {
+                await MarkSentAsync(unmarked);
                 span?.SetStatus(ActivityStatusCode.Error, exception.Message);
                 // stopping on the first failure keeps later messages for the same key behind it
                 await RecordFailureAsync(message, exception, cancellationToken);
@@ -74,14 +85,43 @@ public sealed partial class OutboxDispatcher
             }
 
             // marked after the send, so a crash in between sends it twice rather than never
-            var sentAt = _timeProvider.GetUtcNow();
-            await _store.MarkDispatchedAsync(message, sentAt, cancellationToken);
-            _metrics.Sent(message, sentAt);
+            unmarked.Add((message, _timeProvider.GetUtcNow()));
             sent++;
+            if (unmarked.Count == _markBatchSize)
+            {
+                await MarkSentAsync(unmarked);
+            }
         }
+
+        await MarkSentAsync(unmarked);
 
         Volatile.Write(ref _lastBatchTicks, _timeProvider.GetUtcNow().UtcTicks);
         return sent;
+    }
+
+    // takes no token: the broker already has these, and a shutdown that left them pending would send them all again
+    private async Task MarkSentAsync(List<(OutboxMessage Message, DateTimeOffset SentAt)> sent)
+    {
+        if (sent.Count == 0)
+        {
+            return;
+        }
+
+        if (sent.Count == 1)
+        {
+            await _store.MarkDispatchedAsync(sent[0].Message, sent[0].SentAt, CancellationToken.None);
+        }
+        else
+        {
+            await _store.MarkDispatchedAsync([.. sent.Select(s => s.Message)], sent[^1].SentAt, CancellationToken.None);
+        }
+
+        foreach (var (message, sentAt) in sent)
+        {
+            _metrics.Sent(message, sentAt);
+        }
+
+        sent.Clear();
     }
 
     private async Task RecordFailureAsync(OutboxMessage message, Exception exception, CancellationToken cancellationToken)

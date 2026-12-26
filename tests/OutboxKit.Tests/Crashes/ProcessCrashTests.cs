@@ -87,8 +87,42 @@ public sealed class ProcessCrashTests(PostgreSqlServer server) : IClassFixture<P
         Assert.Equal(ids[0], (Guid)(await Scalar($"SELECT id FROM {OutboxTable} WHERE dispatched_at IS NOT NULL"))!);
     }
 
+    [Fact]
+    public async Task A_process_killed_before_marking_a_group_sends_the_whole_group_again_and_loses_nothing()
+    {
+        await EnqueueOrders(5);
+
+        var crash = await RunCrashHost("after-three-sends");
+
+        Assert.Contains("killed after the send", crash, StringComparison.Ordinal);
+        Assert.Equal(3, (await BrokerIds()).Count);
+        Assert.Equal(0L, await Scalar($"SELECT count(*) FROM {OutboxTable} WHERE dispatched_at IS NOT NULL"));
+
+        await DispatchFromANewProcess(expected: 5);
+
+        var ids = await BrokerIds();
+        Assert.Equal(8, ids.Count);
+        Assert.Equal(5, ids.Distinct().Count());
+        Assert.Equal(0L, await Scalar($"SELECT count(*) FROM {OutboxTable} WHERE dispatched_at IS NULL"));
+    }
+
+    private async Task EnqueueOrders(int count)
+    {
+        var registry = new MessageTypeRegistry([MessageTypeRegistration.For<OrderPlaced>("orders.placed")]);
+        var factory = new OutboxMessageFactory(registry, new JsonMessageSerializer(), TimeProvider.System);
+        var outbox = new AdoNetOutbox(factory, new OutboxTable(OutboxTable));
+        await using var connection = await server.DataSource.OpenConnectionAsync(Token);
+        await using var transaction = await connection.BeginTransactionAsync(Token);
+        for (var id = 1; id <= count; id++)
+        {
+            await outbox.EnqueueAsync(new OrderPlaced(id), transaction, cancellationToken: Token);
+        }
+
+        await transaction.CommitAsync(Token);
+    }
+
     // the dead process's claim runs out; a fake clock past it stands in for waiting
-    private async Task DispatchFromANewProcess()
+    private async Task DispatchFromANewProcess(int expected = 1)
     {
         var clock = new FakeTimeProvider(DateTimeOffset.UtcNow.AddMinutes(5));
         var dispatcher = new OutboxDispatcher(
@@ -96,7 +130,7 @@ public sealed class ProcessCrashTests(PostgreSqlServer server) : IClassFixture<P
             new BrokerTableTransport(server.DataSource, BrokerTable),
             clock);
 
-        Assert.Equal(1, await dispatcher.DispatchBatchAsync(10, TimeSpan.FromSeconds(30), Token));
+        Assert.Equal(expected, await dispatcher.DispatchBatchAsync(10, TimeSpan.FromSeconds(30), Token));
     }
 
     private async Task<string> RunCrashHost(string mode)

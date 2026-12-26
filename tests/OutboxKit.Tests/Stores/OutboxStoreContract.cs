@@ -70,6 +70,56 @@ public abstract partial class OutboxStoreContract : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Messages_marked_together_are_gone_and_the_others_stay_claimed()
+    {
+        var first = await Insert(Now.AddMinutes(-3));
+        var second = await Insert(Now.AddMinutes(-2));
+        var unsent = await Insert(Now.AddMinutes(-1));
+        var batch = await _store.ClaimAsync(10, Now, Now + Claim, Token);
+
+        await _store.MarkDispatchedAsync([.. batch.Where(m => m.Id == first || m.Id == second)], Now, Token);
+
+        Assert.Empty(await _store.ClaimAsync(10, Now, Now + Claim, Token));
+        Assert.Equal([unsent], (await _store.ClaimAsync(10, Now + Claim, Now + (Claim * 2), Token)).Select(m => m.Id));
+    }
+
+    [Fact]
+    public async Task Marking_no_messages_changes_nothing()
+    {
+        await Insert(Now);
+
+        await _store.MarkDispatchedAsync([], Now, Token);
+
+        Assert.Single(await _store.ClaimAsync(10, Now, Now + Claim, Token));
+    }
+
+    [Fact]
+    public async Task Marking_messages_together_does_not_wait_for_a_row_someone_else_holds()
+    {
+        var held = await Insert(Now.AddMinutes(-1));
+        for (var i = 0; i < 20; i++)
+        {
+            await Insert(Now);
+        }
+
+        var batch = await _store.ClaimAsync(100, Now, Now + Claim, Token);
+        await using var connection = await DataSource.OpenConnectionAsync(Token);
+        await using var transaction = await connection.BeginTransactionAsync(Token);
+        await using var hold = connection.CreateCommand();
+        hold.Transaction = transaction;
+        hold.CommandText = $"UPDATE {_table.Name} SET payload = payload WHERE id = @id";
+        Parameter(hold, "@id", held);
+        await hold.ExecuteNonQueryAsync(Token);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        await _store.MarkDispatchedAsync([.. batch.Where(m => m.Id != held)], Now, timeout.Token);
+        await transaction.RollbackAsync(Token);
+
+        Assert.Equal(1, (await _store.ReadBacklogAsync(Token)).Pending);
+    }
+
+    [Fact]
     public async Task A_failed_message_waits_for_its_retry_time_and_comes_back_with_the_attempt_counted()
     {
         await Insert(Now);

@@ -229,13 +229,84 @@ public sealed class OutboxDispatcherTests
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _dispatcher.DispatchBatchAsync(10, TimeSpan.Zero, Token));
     }
 
+    [Fact]
+    public async Task Sent_messages_are_marked_in_groups_and_the_last_group_can_be_smaller()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            _store.Add();
+        }
+
+        var sent = await new OutboxDispatcher(_store, _transport, _time, markBatchSize: 3).DispatchBatchAsync(10, Claim, Token);
+
+        Assert.Equal(5, sent);
+        Assert.Equal([3, 2], _store.MarkedTogether);
+        Assert.Empty(_store.PendingIds);
+    }
+
+    [Fact]
+    public async Task A_failed_send_still_marks_the_ones_sent_before_it()
+    {
+        var first = _store.Add();
+        var second = _store.Add();
+        var failing = _store.Add();
+        _transport.FailOn(failing);
+        var dispatcher = new OutboxDispatcher(_store, _transport, _time, markBatchSize: 10);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => dispatcher.DispatchBatchAsync(10, Claim, Token));
+
+        Assert.Equal([first.Id, second.Id], _store.Dispatched.Select(d => d.Id));
+        Assert.Equal([failing.Id], _store.PendingIds);
+    }
+
+    [Fact]
+    public async Task Shutting_down_still_marks_the_ones_already_sent()
+    {
+        var first = _store.Add();
+        var second = _store.Add();
+        var interrupted = _store.Add();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var dispatcher = new OutboxDispatcher(_store, new CancellingTransport(cancel, after: 2), _time, markBatchSize: 10);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => dispatcher.DispatchBatchAsync(10, Claim, cancel.Token));
+
+        Assert.Equal([first.Id, second.Id], _store.Dispatched.Select(d => d.Id));
+        Assert.Equal([interrupted.Id], _store.PendingIds);
+    }
+
+    [Fact]
+    public async Task Messages_sent_before_the_claim_ran_out_are_marked()
+    {
+        var first = _store.Add();
+        var second = _store.Add();
+        var dispatcher = new OutboxDispatcher(_store, new SlowTransport(_time, Claim), _time, markBatchSize: 10);
+
+        await dispatcher.DispatchBatchAsync(10, Claim, Token);
+
+        Assert.Equal([first.Id], _store.Dispatched.Select(d => d.Id));
+        Assert.Equal([second.Id], _store.PendingIds);
+    }
+
+    [Fact]
+    public void A_mark_batch_size_below_one_is_refused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OutboxDispatcher(_store, _transport, _time, markBatchSize: 0));
+    }
+
     private OutboxDispatcher Dispatcher(OutboxRetryPolicy retry) => new(_store, _transport, _time, retry);
 
     // the host shuts down while the broker call is in flight
-    private sealed class CancellingTransport(CancellationTokenSource cancel) : IMessageTransport
+    private sealed class CancellingTransport(CancellationTokenSource cancel, int after = 0) : IMessageTransport
     {
+        private int _sent;
+
         public async Task SendAsync(OutboxMessage message, CancellationToken cancellationToken)
         {
+            if (_sent++ < after)
+            {
+                return;
+            }
+
             await cancel.CancelAsync();
             cancellationToken.ThrowIfCancellationRequested();
         }
