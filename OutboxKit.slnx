@@ -19,6 +19,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/OutboxKit.AspNetCore.Tests/OutboxKit.AspNetCore.Tests.csproj" />
     <Project Path="tests/OutboxKit.CrashHost/OutboxKit.CrashHost.csproj" />
+    <Project Path="tests/OutboxKit.Dispatching.Tests/OutboxKit.Dispatching.Tests.csproj" />
     <Project Path="tests/OutboxKit.Tests/OutboxKit.Tests.csproj" />
   </Folder>
 </Solution>

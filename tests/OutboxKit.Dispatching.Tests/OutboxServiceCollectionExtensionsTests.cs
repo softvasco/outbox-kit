@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public sealed class OutboxServiceCollectionExtensionsTests
 {
@@ -70,6 +70,40 @@ public sealed class OutboxServiceCollectionExtensionsTests
         using var provider = Services().AddOutboxDispatcher(o => o.Retry = new OutboxRetryPolicy { MaxAttempts = 0 }).BuildServiceProvider();
 
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<OutboxDispatcherOptions>>().Value);
+    }
+
+    public static TheoryData<string, Action<OutboxDispatcherOptions>> ZeroSettings() => new()
+    {
+        { "polling interval", o => o.PollingInterval = TimeSpan.Zero },
+        { "batch size", o => o.BatchSize = 0 },
+        { "mark batch size", o => o.MarkBatchSize = 0 },
+        { "claim duration", o => o.ClaimDuration = TimeSpan.Zero },
+        { "stalled after", o => o.StalledAfter = TimeSpan.Zero },
+        { "first delay", o => o.Retry = new OutboxRetryPolicy { FirstDelay = TimeSpan.Zero } },
+    };
+
+    [Theory]
+    [MemberData(nameof(ZeroSettings), DisableDiscoveryEnumeration = true)]
+    public void Zero_is_refused_for_every_setting(string setting, Action<OutboxDispatcherOptions> set)
+    {
+        using var provider = Services().AddOutboxDispatcher(set).BuildServiceProvider();
+
+        var refused = Record.Exception(() => provider.GetRequiredService<IOptions<OutboxDispatcherOptions>>().Value);
+
+        Assert.True(refused is OptionsValidationException, $"a {setting} of zero went through");
+    }
+
+    [Fact]
+    public void The_smallest_settings_that_make_sense_are_accepted()
+    {
+        using var provider = Services().AddOutboxDispatcher(o =>
+        {
+            o.BatchSize = 1;
+            o.MarkBatchSize = 1;
+            o.Retry = new OutboxRetryPolicy { MaxAttempts = 1, FirstDelay = TimeSpan.FromSeconds(1), MaxDelay = TimeSpan.FromSeconds(1) };
+        }).BuildServiceProvider();
+
+        Assert.Equal(1, provider.GetRequiredService<IOptions<OutboxDispatcherOptions>>().Value.BatchSize);
     }
 
     [Fact]
