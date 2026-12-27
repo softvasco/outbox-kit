@@ -1,0 +1,18 @@
+{
+  "stryker-config": {
+    "project": "OutboxKit.csproj",
+    "target-framework": "net10.0",
+    "test-runner": "mtp",
+    "reporters": ["progress", "html", "json", "markdown"],
+    "mutate": ["OutboxDispatcher*.cs", "OutboxRetention*.cs", "OutboxRetryPolicy.cs", "RetentionLoop.cs"],
+    "ignore-methods": [
+      "ArgumentNullException.ThrowIfNull",
+      "ArgumentException.ThrowIfNullOrWhiteSpace",
+      "ArgumentOutOfRangeException.ThrowIf*",
+      "*Exception.ctor",
+      "ConfigureAwait",
+      "Log*"
+    ],
+    "thresholds": { "high": 95, "low": 90, "break": 85 }
+  }
+}

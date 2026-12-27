@@ -18,6 +18,18 @@ dotnet test
 - Domain rules have unit tests. Anything that touches a database or a network gets an integration test.
 - Keep pull requests focused on one change.
 
+## Tests
+
+`tests/OutboxKit.Dispatching.Tests` covers the relay (dispatching, retries, retention, health) against an in-memory store and needs no Docker. Everything that talks to a database or a broker is in `tests/OutboxKit.Tests` and runs in Testcontainers.
+
+CI fails under 90% line coverage. A change to the core package also runs Stryker.NET on the dispatcher, the retry policy and the retention loop, and fails under a mutation score of 85%. It takes about two minutes locally:
+
+```bash
+dotnet tool restore
+cd tests/OutboxKit.Dispatching.Tests
+dotnet stryker
+```
+
 ## Adding a transport
 
 A transport goes in its own project (`OutboxKit.<Broker>`) so nobody pulls in a client library they don't use. Its tests derive from `TransportContract` in `tests/OutboxKit.Tests/Transports/Contract` and run against the real broker in Testcontainers. The contract checks what the dispatcher relies on: the outbox id, type, payload and ordering key reach the consumer, messages arrive in send order, a cancelled send throws and sends nothing, and a send to a destination that doesn't exist throws, so the dispatcher retries it instead of marking it sent. Anything specific to the broker (routing, sessions, confirms) goes in its own test class next to it.
