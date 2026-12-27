@@ -2,7 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Time.Testing;
 
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public class OutboxBacklogHealthCheckTests
 {

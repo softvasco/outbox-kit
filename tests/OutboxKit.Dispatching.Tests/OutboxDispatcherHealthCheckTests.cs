@@ -3,7 +3,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public class OutboxDispatcherHealthCheckTests
 {
@@ -42,6 +42,16 @@ public class OutboxDispatcherHealthCheckTests
     }
 
     [Fact]
+    public async Task It_only_counts_as_stalled_once_the_limit_has_passed()
+    {
+        _time.Advance(StalledAfter);
+        Assert.Equal(HealthStatus.Healthy, (await Check()).Status);
+
+        _time.Advance(TimeSpan.FromTicks(1));
+        Assert.Equal(HealthStatus.Unhealthy, (await Check()).Status);
+    }
+
+    [Fact]
     public async Task A_dispatcher_whose_sends_keep_failing_is_reported_stalled()
     {
         var message = _store.Add();
@@ -60,11 +70,12 @@ public class OutboxDispatcherHealthCheckTests
     public void The_health_check_is_registered_under_its_name()
     {
         var services = new ServiceCollection();
-        services.AddHealthChecks().AddOutboxDispatcher();
+        services.AddHealthChecks().AddOutboxDispatcher(tags: ["ready"]);
 
         var options = services.BuildServiceProvider().GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value;
 
-        Assert.Contains(options.Registrations, r => r.Name == "outbox-dispatcher");
+        var registration = Assert.Single(options.Registrations, r => r.Name == "outbox-dispatcher");
+        Assert.Equal(["ready"], registration.Tags);
     }
 
     private Task<HealthCheckResult> Check(HealthStatus failureStatus = HealthStatus.Unhealthy) =>

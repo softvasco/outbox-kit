@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Time.Testing;
 
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public sealed class OutboxTracingTests : IDisposable
 {

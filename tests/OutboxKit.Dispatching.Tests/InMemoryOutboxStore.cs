@@ -1,4 +1,4 @@
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 internal class InMemoryOutboxStore : IOutboxStore
 {

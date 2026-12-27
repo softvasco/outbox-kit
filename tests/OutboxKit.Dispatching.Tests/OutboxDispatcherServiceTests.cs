@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public sealed class OutboxDispatcherServiceTests : IAsyncDisposable
 {
@@ -67,6 +67,21 @@ public sealed class OutboxDispatcherServiceTests : IAsyncDisposable
         Assert.IsType<HttpRequestException>(error.Exception);
         Assert.True(waited >= Interval && waited < Interval * 3, $"sent again after {waited}");
         Assert.Empty(_store.PendingIds);
+    }
+
+    // client libraries report a timeout as a cancellation, and that is not the host stopping
+    [Fact]
+    public async Task A_send_that_times_out_does_not_stop_the_relay()
+    {
+        var message = _store.Add();
+        _transport.FailOn(message, times: 1, with: new TaskCanceledException("send timed out"));
+        await Start(batchSize: 10, retry: new OutboxRetryPolicy { FirstDelay = Interval });
+        await NextPoll();
+
+        await AdvanceUntilSent(message);
+
+        Assert.Empty(_store.PendingIds);
+        Assert.IsType<TaskCanceledException>(Assert.Single(_logger.Collector.GetSnapshot(), r => r.Level == LogLevel.Error).Exception);
     }
 
     [Fact]

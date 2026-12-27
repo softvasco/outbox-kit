@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
-using OutboxKit.Tests.Dispatching;
+using OutboxKit.Dispatching.Tests;
 
 namespace OutboxKit.Tests.Stores;
 

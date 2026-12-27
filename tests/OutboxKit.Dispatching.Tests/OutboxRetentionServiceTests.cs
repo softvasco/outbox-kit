@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public sealed class OutboxRetentionServiceTests : IAsyncDisposable
 {
@@ -61,17 +61,19 @@ public sealed class OutboxRetentionServiceTests : IAsyncDisposable
         Assert.True(second.Cutoff - first.Cutoff >= Interval, $"ran again after {second.Cutoff - first.Cutoff}");
     }
 
-    [Fact]
-    public async Task A_failed_cleanup_is_logged_and_tried_again_after_the_interval()
+    [Theory]
+    [InlineData(typeof(TimeoutException))]
+    [InlineData(typeof(TaskCanceledException))]
+    public async Task A_failed_cleanup_is_logged_and_tried_again_after_the_interval(Type failure)
     {
-        _store.FailNext();
+        _store.FailNext((Exception)Activator.CreateInstance(failure)!);
         await Start(batchSize: 100);
         await _store.NextCall();
 
         await AdvanceUntilNextCall();
 
         var error = Assert.Single(_logger.Collector.GetSnapshot(), r => r.Level == LogLevel.Error);
-        Assert.IsType<TimeoutException>(error.Exception);
+        Assert.IsType(failure, error.Exception);
     }
 
     [Fact]
@@ -96,6 +98,14 @@ public sealed class OutboxRetentionServiceTests : IAsyncDisposable
         }).BuildServiceProvider();
 
         Assert.Throws<OptionsValidationException>(() => provider.GetRequiredService<IOptions<OutboxRetentionOptions>>().Value);
+    }
+
+    [Fact]
+    public void Deleting_one_row_at_a_time_is_allowed()
+    {
+        using var provider = Services().AddOutboxRetention(o => o.BatchSize = 1).BuildServiceProvider();
+
+        Assert.Equal(1, provider.GetRequiredService<IOptions<OutboxRetentionOptions>>().Value.BatchSize);
     }
 
     private static IServiceCollection Services() =>
@@ -128,11 +138,11 @@ public sealed class OutboxRetentionServiceTests : IAsyncDisposable
     {
         private readonly Queue<int> _results = new();
         private readonly Channel<(DateTimeOffset Cutoff, int BatchSize)> _calls = Channel.CreateUnbounded<(DateTimeOffset Cutoff, int BatchSize)>();
-        private bool _failNext;
+        private Exception? _failure;
 
         public void Returns(params int[] results) => Array.ForEach(results, _results.Enqueue);
 
-        public void FailNext() => _failNext = true;
+        public void FailNext(Exception failure) => _failure = failure;
 
         public async Task<(DateTimeOffset Cutoff, int BatchSize)> NextCall()
         {
@@ -146,10 +156,9 @@ public sealed class OutboxRetentionServiceTests : IAsyncDisposable
         public Task<int> DeleteDispatchedAsync(DateTimeOffset cutoff, int batchSize, CancellationToken cancellationToken)
         {
             _calls.Writer.TryWrite((cutoff, batchSize));
-            if (_failNext)
+            if (Interlocked.Exchange(ref _failure, null) is { } failure)
             {
-                _failNext = false;
-                throw new TimeoutException("database unavailable");
+                throw failure;
             }
 
             return Task.FromResult(_results.TryDequeue(out var result) ? result : 0);

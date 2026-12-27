@@ -17,6 +17,9 @@
     <PackageReference Include="Testcontainers.ServiceBus" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\OutboxKit.Dispatching.Tests\RecordingTransport.cs" Link="RecordingTransport.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <None Update="Transports\servicebus-config.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

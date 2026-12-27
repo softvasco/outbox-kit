@@ -1,4 +1,4 @@
-namespace OutboxKit.Tests.Dispatching;
+namespace OutboxKit.Dispatching.Tests;
 
 public sealed class OutboxRetryPolicyTests
 {
@@ -23,6 +23,17 @@ public sealed class OutboxRetryPolicyTests
     public void A_message_has_ten_sends_by_default(int failedAttempts, bool exhausted)
     {
         Assert.Equal(exhausted, new OutboxRetryPolicy().IsExhausted(failedAttempts));
+    }
+
+    [Fact]
+    public void One_send_and_a_wait_that_never_grows_are_fine()
+    {
+        var policy = new OutboxRetryPolicy { MaxAttempts = 1, FirstDelay = TimeSpan.FromSeconds(5), MaxDelay = TimeSpan.FromSeconds(5) };
+
+        _ = new OutboxDispatcher(new InMemoryOutboxStore(), new RecordingTransport(), TimeProvider.System, policy);
+
+        Assert.True(policy.IsExhausted(1));
+        Assert.Equal(TimeSpan.FromSeconds(5), policy.DelayAfter(3));
     }
 
     [Theory]
