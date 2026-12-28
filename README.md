@@ -6,13 +6,98 @@
 
 Transactional outbox and inbox for .NET. A message is saved in the same database transaction as the data that caused it, a relay delivers it at least once, and the consumer side makes sure it is handled once.
 
-Early days: messages can be saved with the caller's transaction (ADO.NET or EF Core), and a hosted dispatcher claims them from PostgreSQL or SQL Server and sends them through a transport you plug in. Failed sends are retried with backoff, messages for one ordering key go out in order, and a consumer can record what it handled in an inbox table. Still 0.x, so the API can change between minor versions.
+It has no handlers, routing or conventions of its own: you keep your code and call `EnqueueAsync`. PostgreSQL and SQL Server work the same way, and there are transports for RabbitMQ, Azure Service Bus and Kafka. Still 0.x, so the API can change between minor versions.
 
 ```bash
 dotnet add package OutboxKit
 # plus the transport you use: OutboxKit.RabbitMQ, OutboxKit.AzureServiceBus or OutboxKit.Kafka
 # and OutboxKit.EntityFrameworkCore or OutboxKit.AspNetCore if you need them
 ```
+
+## Quickstart
+
+One file, no broker: the transport prints to the console. You need Docker and the .NET 10 SDK. In an empty folder, start PostgreSQL and create the tables:
+
+```bash
+docker run -d --name outbox-quickstart -e POSTGRES_PASSWORD=quickstart -p 5433:5432 postgres:18
+# give it a few seconds to start
+curl -s https://raw.githubusercontent.com/softvasco/outbox-kit/main/schema/postgresql.sql | docker exec -i outbox-quickstart psql -U postgres
+```
+
+Save this as `quickstart.cs`:
+
+```csharp
+#:sdk Microsoft.NET.Sdk.Web
+#:package OutboxKit@0.*
+#:package Npgsql@10.*
+#:property PublishAot=false
+
+using Npgsql;
+using OutboxKit;
+using OutboxKit.Stores;
+
+var builder = WebApplication.CreateBuilder(args);
+var db = NpgsqlDataSource.Create("Host=localhost;Port=5433;Username=postgres;Password=quickstart");
+var table = new OutboxTable();
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(table);
+builder.Services.AddSingleton(new MessageTypeRegistry([MessageTypeRegistration.For<OrderPlaced>("orders.placed")]));
+builder.Services.AddSingleton<IMessageSerializer, JsonMessageSerializer>();
+builder.Services.AddSingleton<OutboxMessageFactory>();
+builder.Services.AddSingleton<IOutbox, AdoNetOutbox>();
+builder.Services.AddSingleton<IOutboxStore>(new PostgreSqlOutboxStore(db, table));
+builder.Services.AddSingleton<IMessageTransport, ConsoleTransport>();
+builder.Services.AddOutboxDispatcher();
+
+var app = builder.Build();
+
+app.MapPost("/orders/{amount:decimal}", async (decimal amount, bool? fail, IOutbox outbox, CancellationToken ct) =>
+{
+    var order = new OrderPlaced(Guid.CreateVersion7(), amount);
+    await using var connection = await db.OpenConnectionAsync(ct);
+    await using var transaction = await connection.BeginTransactionAsync(ct);
+
+    // your own INSERT goes here, on the same transaction
+    await outbox.EnqueueAsync(order, transaction, cancellationToken: ct);
+
+    if (fail == true)
+    {
+        return Results.Problem("rolled back, so nothing is sent");
+    }
+
+    await transaction.CommitAsync(ct);
+    return Results.Ok(order);
+});
+
+app.Run("http://localhost:5190");
+
+record OrderPlaced(Guid OrderId, decimal Amount);
+
+class ConsoleTransport : IMessageTransport
+{
+    public Task SendAsync(OutboxMessage message, CancellationToken cancellationToken)
+    {
+        Console.WriteLine($"sent {message.Type} {message.Payload}");
+        return Task.CompletedTask;
+    }
+}
+```
+
+A single-file app publishes with AOT by default, which turns off the reflection the JSON serializer uses. That's what the `PublishAot` line is for; a normal web project doesn't need it.
+
+Run it, then place two orders from another terminal:
+
+```bash
+dotnet run quickstart.cs
+
+curl -X POST http://localhost:5190/orders/11.50
+curl -X POST "http://localhost:5190/orders/99?fail=true"
+```
+
+Within a second the first one shows up in the app's log as `sent orders.placed {...}`. The second is rolled back after the message was saved, so the message is gone too and nothing is sent. `docker rm -f outbox-quickstart` cleans up.
+
+To send to a real broker, swap `ConsoleTransport` for one of the transports below. [Running the sample](#running-the-sample) has two services with RabbitMQ and an inbox.
 
 ## Why
 
@@ -357,16 +442,18 @@ The orders API also exports the `OutboxKit` metrics and has both health checks o
 
 The tables are created at startup to keep the sample short. A real service would ship them as migrations.
 
-## Plan
+## What's in it
 
-- Core model and an `IOutbox` that enqueues inside the caller's transaction (ADO.NET and EF Core).
+- An `IOutbox` that enqueues inside the caller's transaction, with ADO.NET or EF Core.
 - A relay that leases batches with `SKIP LOCKED` on PostgreSQL and `READPAST` on SQL Server, so several instances can run at once.
 - Retries with backoff, and a dead-letter state with endpoints to list, retry and discard.
 - Ordering per key.
 - Transports behind one port: in-memory for tests, RabbitMQ, Azure Service Bus and Kafka.
 - An inbox keyed by message id and consumer name, with its own cleanup, and a table to park poison messages and replay them.
-- The same contract tests run against both databases with Testcontainers.
-- Crash tests that kill a real process mid-dispatch.
+- Traces from the save to the consumer, metrics for the relay and two health checks.
+- The same contract tests run against both databases with Testcontainers, and crash tests that kill a real process mid-dispatch.
+
+What's left before 1.0 is settling the public API.
 
 ## Building
 
