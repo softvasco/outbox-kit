@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Azure Event Grid transport for OutboxKit: every outbox message is published to a custom topic as a CloudEvent, with its outbox id as the event id.</Description>
+    <PackageTags>outbox;transactional-outbox;messaging;azure-event-grid;eventgrid;cloudevents</PackageTags>
+    <RootNamespace>OutboxKit.AzureEventGrid</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Messaging.EventGrid" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OutboxKit\OutboxKit.csproj" />
+  </ItemGroup>
+</Project>
