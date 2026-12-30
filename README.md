@@ -6,11 +6,11 @@
 
 Transactional outbox and inbox for .NET. A message is saved in the same database transaction as the data that caused it, a relay delivers it at least once, and the consumer side makes sure it is handled once.
 
-It has no handlers, routing or conventions of its own: you keep your code and call `EnqueueAsync`. PostgreSQL and SQL Server work the same way, and there are transports for RabbitMQ, Azure Service Bus and Kafka. Still 0.x, so the API can change between minor versions.
+It has no handlers, routing or conventions of its own: you keep your code and call `EnqueueAsync`. PostgreSQL and SQL Server work the same way, and there are transports for RabbitMQ, Azure Service Bus, Azure Event Grid and Kafka. Still 0.x, so the API can change between minor versions.
 
 ```bash
 dotnet add package OutboxKit
-# plus the transport you use: OutboxKit.RabbitMQ, OutboxKit.AzureServiceBus or OutboxKit.Kafka
+# plus the transport you use: OutboxKit.RabbitMQ, OutboxKit.AzureServiceBus, OutboxKit.AzureEventGrid or OutboxKit.Kafka
 # and OutboxKit.EntityFrameworkCore or OutboxKit.AspNetCore if you need them
 ```
 
@@ -259,16 +259,16 @@ Once a row is gone, a copy of that message arriving later is handled again. So `
 
 Each broker is its own package, so an app only restores the client it uses ([ADR 5](docs/adr/0005-one-package-per-transport.md)).
 
-| | In-memory | RabbitMQ | Azure Service Bus | Kafka |
-|---|---|---|---|---|
-| Package | `OutboxKit` | `OutboxKit.RabbitMQ` | `OutboxKit.AzureServiceBus` | `OutboxKit.Kafka` |
-| Client | none | RabbitMQ.Client 7 | Azure.Messaging.ServiceBus 7 | Confluent.Kafka 2 |
-| Outbox id | on the message | `MessageId` | `MessageId` | `outbox-message-id` header |
-| Type | on the message | `Type`, default routing key | `Subject` | `outbox-type` header |
-| Ordering key | on the message | `outbox-ordering-key` header | `outbox-ordering-key` property, optionally `SessionId` | record key, so one partition |
-| Sent when | written to the channel | the broker confirms (mandatory publish) | the send call returns | all in-sync replicas ack |
-| Time limit | none | `ConfirmTimeout`, 10s | `SendTimeout`, 10s | `SendTimeout`, 10s |
-| Broker drops a resend | no | no | with duplicate detection on | only the producer's own retries |
+| | In-memory | RabbitMQ | Azure Service Bus | Kafka | Azure Event Grid |
+|---|---|---|---|---|---|
+| Package | `OutboxKit` | `OutboxKit.RabbitMQ` | `OutboxKit.AzureServiceBus` | `OutboxKit.Kafka` | `OutboxKit.AzureEventGrid` |
+| Client | none | RabbitMQ.Client 7 | Azure.Messaging.ServiceBus 7 | Confluent.Kafka 2 | Azure.Messaging.EventGrid 5 |
+| Outbox id | on the message | `MessageId` | `MessageId` | `outbox-message-id` header | CloudEvents `id` |
+| Type | on the message | `Type`, default routing key | `Subject` | `outbox-type` header | CloudEvents `type` |
+| Ordering key | on the message | `outbox-ordering-key` header | `outbox-ordering-key` property, optionally `SessionId` | record key, so one partition | `partitionkey` attribute and default `subject`, but no order |
+| Sent when | written to the channel | the broker confirms (mandatory publish) | the send call returns | all in-sync replicas ack | the publish call returns |
+| Time limit | none | `ConfirmTimeout`, 10s | `SendTimeout`, 10s | `SendTimeout`, 10s | `SendTimeout`, 10s |
+| Broker drops a resend | no | no | with duplicate detection on | only the producer's own retries | no |
 
 All of them pass the same contract tests, described in [CONTRIBUTING](CONTRIBUTING.md#adding-a-transport).
 
@@ -295,6 +295,24 @@ builder.Services.AddServiceBusTransport(o => o.EntityName = "orders");
 
 The outbox id goes out as `MessageId` and the registered type as `Subject`, so subscriptions can filter on it. Turn on duplicate detection on the queue or topic and the broker drops a message the relay sent twice inside the detection window, such as the resend after a send that timed out but had reached the broker. The consumer still needs the inbox for anything older than the window. The ordering key travels as an `outbox-ordering-key` application property. Set `OrderingKeyAsSessionId` and it's also the `SessionId`, which a session-enabled entity needs to hand one key's messages to one consumer in order; keys longer than the 128 characters a session id allows fail the send. The client retries on its own, so `SendTimeout` (10 seconds by default) caps the whole send, retries included, to keep it inside the claim.
 
+## Sending to Azure Event Grid
+
+`OutboxKit.AzureEventGrid` publishes CloudEvents to a custom topic through the `EventGridPublisherClient` you register:
+
+```csharp
+builder.Services.AddSingleton(new EventGridPublisherClient(
+    new Uri(builder.Configuration["EventGrid:Topic"]!), new DefaultAzureCredential()));
+builder.Services.AddEventGridTransport(o =>
+{
+    o.Source = "/orders";
+    o.Subject = message => $"eu/{message.OrderingKey}";   // optional, the ordering key by default
+});
+```
+
+Create the topic with the CloudEvents 1.0 input schema. The outbox id is the event `id` and the registered type its `type`, so a subscription can ask for some types only, or filter on the start or end of the subject. The payload has to be JSON.
+
+Event Grid doesn't keep order, not even for one ordering key. If a consumer needs that, use Service Bus sessions or Kafka. It also retries on its own when a subscriber fails, for up to 24 hours by default, and drops the event after that unless the subscription has a dead-letter destination. The retries carry the same `id`, so the inbox handles them like any other copy. The tests run against a community simulator, not against Azure ([ADR 12](docs/adr/0012-event-grid-sends-cloudevents.md)).
+
 ## Sending to Kafka
 
 `OutboxKit.Kafka` builds its own producer from the `ProducerConfig` you give it:
@@ -307,7 +325,7 @@ builder.Services.AddKafkaTransport(o =>
 });
 ```
 
-Unlike the other two it doesn't take a client from the container, because the settings that make it safe live in the producer: it always runs with idempotence on and `acks=all`, whatever the config says, so the producer's own retries can't write a record twice or reorder it ([ADR 8](docs/adr/0008-kafka-transport-owns-an-idempotent-producer.md)). The ordering key is the record key, so one key stays on one partition and keeps its order; the outbox id, the type and the content type go in headers. Topics aren't created on first send unless you set `AllowAutoCreateTopics`, so a wrong topic name fails the send and gets retried. `SendTimeout` (10 seconds by default) becomes the producer's message timeout, which caps a send with its retries.
+Unlike the others it doesn't take a client from the container, because the settings that make it safe live in the producer: it always runs with idempotence on and `acks=all`, whatever the config says, so the producer's own retries can't write a record twice or reorder it ([ADR 8](docs/adr/0008-kafka-transport-owns-an-idempotent-producer.md)). The ordering key is the record key, so one key stays on one partition and keeps its order; the outbox id, the type and the content type go in headers. Topics aren't created on first send unless you set `AllowAutoCreateTopics`, so a wrong topic name fails the send and gets retried. `SendTimeout` (10 seconds by default) becomes the producer's message timeout, which caps a send with its retries.
 
 ## Handling a message once
 
@@ -448,7 +466,7 @@ The tables are created at startup to keep the sample short. A real service would
 - A relay that leases batches with `SKIP LOCKED` on PostgreSQL and `READPAST` on SQL Server, so several instances can run at once.
 - Retries with backoff, and a dead-letter state with endpoints to list, retry and discard.
 - Ordering per key.
-- Transports behind one port: in-memory for tests, RabbitMQ, Azure Service Bus and Kafka.
+- Transports behind one port: in-memory for tests, RabbitMQ, Azure Service Bus, Azure Event Grid and Kafka.
 - An inbox keyed by message id and consumer name, with its own cleanup, and a table to park poison messages and replay them.
 - Traces from the save to the consumer, metrics for the relay and two health checks.
 - The same contract tests run against both databases with Testcontainers, and crash tests that kill a real process mid-dispatch.

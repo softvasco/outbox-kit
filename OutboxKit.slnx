@@ -10,6 +10,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/OutboxKit.AspNetCore/OutboxKit.AspNetCore.csproj" />
+    <Project Path="src/OutboxKit.AzureEventGrid/OutboxKit.AzureEventGrid.csproj" />
     <Project Path="src/OutboxKit.AzureServiceBus/OutboxKit.AzureServiceBus.csproj" />
     <Project Path="src/OutboxKit.Kafka/OutboxKit.Kafka.csproj" />
     <Project Path="src/OutboxKit.RabbitMQ/OutboxKit.RabbitMQ.csproj" />
@@ -18,6 +19,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OutboxKit.AspNetCore.Tests/OutboxKit.AspNetCore.Tests.csproj" />
+    <Project Path="tests/OutboxKit.AzureEventGrid.Tests/OutboxKit.AzureEventGrid.Tests.csproj" />
     <Project Path="tests/OutboxKit.CrashHost/OutboxKit.CrashHost.csproj" />
     <Project Path="tests/OutboxKit.Dispatching.Tests/OutboxKit.Dispatching.Tests.csproj" />
     <Project Path="tests/OutboxKit.Tests/OutboxKit.Tests.csproj" />

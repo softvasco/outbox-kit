@@ -15,6 +15,9 @@ public abstract class TransportContract : IAsyncDisposable
     /// <summary>False for a transport that can't fail a send, like the in-memory one.</summary>
     protected virtual bool CanFailSends => true;
 
+    /// <summary>False for a broker that says it may deliver out of order.</summary>
+    protected virtual bool KeepsSendOrder => true;
+
     [Fact]
     public async Task A_message_arrives_with_its_id_type_payload_and_ordering_key()
     {
@@ -42,6 +45,7 @@ public abstract class TransportContract : IAsyncDisposable
     [Fact]
     public async Task Messages_arrive_in_the_order_they_were_sent()
     {
+        Assert.SkipUnless(KeepsSendOrder, "This broker doesn't promise an order.");
         var transport = await TransportAsync();
         var messages = Enumerable.Range(1, 5).Select(i => Message($"orders.step{i}")).ToList();
 
