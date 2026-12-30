@@ -36,6 +36,23 @@ public sealed class OutboxMetricsTests : IDisposable
     }
 
     [Fact]
+    public void Waits_over_half_a_minute_fall_in_buckets_narrow_enough_for_a_percentile()
+    {
+        // a percentile is interpolated inside its bucket, so with 60 and 300 next to each other a 65 s wait read as four minutes
+        using var listener = new MeterListener();
+        IReadOnlyList<double> bounds = [];
+        listener.InstrumentPublished = (instrument, _) =>
+            bounds = instrument is Histogram<double> { Name: "outbox.dispatch.latency", Advice.HistogramBucketBoundaries: { } published } ? published : bounds;
+        listener.Start();
+
+        _ = new OutboxMetrics(_meters);
+
+        var slow = bounds.Where(b => b >= 30).ToList();
+        Assert.True(slow.Count > 1);
+        Assert.All(slow.Zip(slow.Skip(1)), pair => Assert.True(pair.Second <= pair.First * 2, $"{pair.First} to {pair.Second}"));
+    }
+
+    [Fact]
     public async Task A_failed_send_is_counted_as_failed_and_not_as_sent()
     {
         using var sent = Collect<long>("outbox.messages.sent");
@@ -105,20 +122,6 @@ public sealed class OutboxMetricsTests : IDisposable
 
     private MetricCollector<T> Collect<T>(string instrument)
         where T : struct => new(_meters, OutboxMetrics.MeterName, instrument);
-
-    private sealed class TestMeterFactory : IMeterFactory
-    {
-        private readonly List<Meter> _created = [];
-
-        public Meter Create(MeterOptions options)
-        {
-            var meter = new Meter(options.Name, options.Version, options.Tags, scope: this);
-            _created.Add(meter);
-            return meter;
-        }
-
-        public void Dispose() => _created.ForEach(m => m.Dispose());
-    }
 
     private sealed class StubBacklog(OutboxBacklogSnapshot snapshot) : IOutboxBacklog
     {
