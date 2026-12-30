@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/softvasco/outbox-kit/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **eventgrid:** add an Azure Event Grid transport ([8215c76](https://github.com/softvasco/outbox-kit/commit/8215c76e953df9389ccdaa04565f9bd9d7e217f8))
+* **eventgrid:** publish outbox messages as CloudEvents ([8cc1a09](https://github.com/softvasco/outbox-kit/commit/8cc1a09ef8be8834fa5874b733b3c7fa8843724b))
+
+
+### Bug Fixes
+
+* **metrics:** counters and buckets that add up in Prometheus ([bf23fdc](https://github.com/softvasco/outbox-kit/commit/bf23fdca917ea4d46a26f8a9c2c9be9ce70ad9ef))
+* **metrics:** start counters at zero, narrower slow buckets ([dd04ec3](https://github.com/softvasco/outbox-kit/commit/dd04ec3d7e07ab507473b2d5a4e298a5f158cc4e))
+
 ## [0.3.0](https://github.com/softvasco/outbox-kit/compare/v0.2.0...v0.3.0) (2026-12-26)
 
 
