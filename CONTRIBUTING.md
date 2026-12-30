@@ -32,7 +32,7 @@ dotnet stryker
 
 ## Adding a transport
 
-A transport goes in its own project (`OutboxKit.<Broker>`) so nobody pulls in a client library they don't use. Its tests derive from `TransportContract` in `tests/OutboxKit.Tests/Transports/Contract` and run against the real broker in Testcontainers. The contract checks what the dispatcher relies on: the outbox id, type, payload and ordering key reach the consumer, messages arrive in send order, a cancelled send throws and sends nothing, and a send to a destination that doesn't exist throws, so the dispatcher retries it instead of marking it sent. Anything specific to the broker (routing, sessions, confirms) goes in its own test class next to it.
+A transport goes in its own project (`OutboxKit.<Broker>`) so nobody pulls in a client library they don't use. Its tests derive from `TransportContract` in `tests/OutboxKit.Tests/Transports/Contract` and run against the real broker in Testcontainers. The contract checks what the dispatcher relies on: the outbox id, type, payload and ordering key reach the consumer, messages arrive in send order (unless the broker promises none, then override `KeepsSendOrder`), a cancelled send throws and sends nothing, and a send to a destination that doesn't exist throws, so the dispatcher retries it instead of marking it sent. Anything specific to the broker (routing, sessions, confirms) goes in its own test class next to it.
 
 ## Commits and pull requests
 
