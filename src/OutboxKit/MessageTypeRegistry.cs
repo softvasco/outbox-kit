@@ -42,6 +42,8 @@ public sealed class MessageTypeRegistry
         _typesByName = typesByName.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
+    internal IEnumerable<string> Names => _typesByName.Keys;
+
     public string GetName(Type type)
     {
         ArgumentNullException.ThrowIfNull(type);

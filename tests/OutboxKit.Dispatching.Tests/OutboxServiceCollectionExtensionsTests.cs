@@ -1,4 +1,6 @@
+using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -44,6 +46,27 @@ public sealed class OutboxServiceCollectionExtensionsTests
         provider.GetRequiredService<OutboxDispatcher>();
 
         Assert.Same(retry, provider.GetRequiredService<OutboxRetryPolicy>());
+    }
+
+    [Fact]
+    public async Task The_relay_starts_the_counters_of_every_registered_type_at_zero()
+    {
+        await using var provider = Services()
+            .AddSingleton<IMeterFactory, TestMeterFactory>()
+            .AddSingleton(new MessageTypeRegistry([new(typeof(string), "orders.placed"), new(typeof(int), "orders.cancelled")]))
+            .AddOutboxDispatcher()
+            .BuildServiceProvider();
+        using var deadLettered = new MetricCollector<long>(
+            provider.GetRequiredService<IMeterFactory>(), OutboxMetrics.MeterName, "outbox.messages.dead_lettered");
+        var relay = provider.GetServices<IHostedService>().OfType<OutboxDispatcherService>().Single();
+
+        await relay.StartAsync(TestContext.Current.CancellationToken);
+        await deadLettered.WaitForMeasurementsAsync(2, TimeSpan.FromSeconds(10));
+        await relay.StopAsync(TestContext.Current.CancellationToken);
+
+        var started = deadLettered.GetMeasurementSnapshot();
+        Assert.All(started, m => Assert.Equal(0, m.Value));
+        Assert.Equal(["orders.cancelled", "orders.placed"], started.Select(m => m.Tags["outbox.message.type"]).Order());
     }
 
     [Fact]

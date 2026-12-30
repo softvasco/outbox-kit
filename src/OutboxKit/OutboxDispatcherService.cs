@@ -11,12 +11,16 @@ public sealed partial class OutboxDispatcherService : BackgroundService
     private readonly OutboxDispatcherOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<OutboxDispatcherService> _logger;
+    private readonly OutboxMetrics? _metrics;
+    private readonly MessageTypeRegistry? _messageTypes;
 
     public OutboxDispatcherService(
         OutboxDispatcher dispatcher,
         IOptions<OutboxDispatcherOptions> options,
         TimeProvider timeProvider,
-        ILogger<OutboxDispatcherService> logger)
+        ILogger<OutboxDispatcherService> logger,
+        OutboxMetrics? metrics = null,
+        MessageTypeRegistry? messageTypes = null)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(options);
@@ -28,10 +32,18 @@ public sealed partial class OutboxDispatcherService : BackgroundService
         _options = options.Value;
         _timeProvider = timeProvider;
         _logger = logger;
+        _metrics = metrics;
+        _messageTypes = messageTypes;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // here and not in the constructor, because the exporter isn't listening yet at that point
+        if (_messageTypes is not null)
+        {
+            _metrics?.StartAtZero(_messageTypes.Names);
+        }
+
         try
         {
             while (!stoppingToken.IsCancellationRequested)

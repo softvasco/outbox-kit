@@ -438,7 +438,17 @@ builder.Services.AddOpenTelemetry()
     .WithMetrics(metrics => metrics.AddMeter(OutboxMetrics.MeterName));
 ```
 
+When a `MessageTypeRegistry` is registered, the counters of each of its types start at zero, so the first failure after a deploy shows up as an increase.
+
 The latency histogram is the one I'd alert on first: a relay that is up but slow shows there long before the pending gauge grows.
+
+### Grafana dashboard
+
+[docs/grafana/outbox-kit.json](docs/grafana/outbox-kit.json) has a panel for each of these. Import it in Grafana (Dashboards, New, Import) and pick a Prometheus data source that gets the metrics over OTLP or from the OpenTelemetry Collector, with the usual names (`outbox_messages_sent_total`).
+
+![The dashboard during a broker outage of about a minute: pending messages climb to 1,100, then drain once the broker is back](docs/grafana/outbox-kit.png)
+
+That is the sample orders API at about 20 orders a second with RabbitMQ stopped for about a minute. The pending panels take the highest reading of all instances, because each one reads the same table.
 
 ## Running the sample
 
