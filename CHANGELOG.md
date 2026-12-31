@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.1](https://github.com/softvasco/outbox-kit/compare/v0.4.0...v0.4.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **sample:** make the load script executable ([901436c](https://github.com/softvasco/outbox-kit/commit/901436c0af28a9f3d6f1d3fc814d30f5d627a599))
+
+
+### Performance Improvements
+
+* **sample:** load test, and a relay that keeps up with it ([5c3c0ab](https://github.com/softvasco/outbox-kit/commit/5c3c0abfec7938e370ad848408945d6005b1f2a0))
+* **sample:** mark ten sent messages at a time ([7580be4](https://github.com/softvasco/outbox-kit/commit/7580be488b3849f0be0e1e148290f5f36ebb7e46))
+
 ## [0.4.0](https://github.com/softvasco/outbox-kit/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
