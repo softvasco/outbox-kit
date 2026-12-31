@@ -15,6 +15,10 @@ internal static class Schema
                 id uuid PRIMARY KEY, type varchar(256) NOT NULL, payload text NOT NULL, created_at timestamptz NOT NULL,
                 ordering_key varchar(256), trace_parent varchar(55), claimed_until timestamptz, dispatched_at timestamptz,
                 attempts int NOT NULL DEFAULT 0, dead_lettered_at timestamptz, last_error text);
+            CREATE INDEX IF NOT EXISTS outbox_messages_pending ON outbox_messages (created_at, id)
+                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE INDEX IF NOT EXISTS outbox_messages_pending_key ON outbox_messages (ordering_key, created_at, id)
+                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
             """);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }

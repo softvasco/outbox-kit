@@ -30,7 +30,12 @@ builder.Services.AddSingleton<OutboxMessageFactory>();
 builder.Services.AddSingleton<IOutbox, AdoNetOutbox>();
 builder.Services.AddSingleton<IOutboxStore>(provider => new PostgreSqlOutboxStore(dataSource, provider.GetRequiredService<OutboxTable>()));
 builder.Services.AddRabbitMqTransport(o => o.Exchange = Topology.Exchange);
-builder.Services.AddOutboxDispatcher(o => o.PollingInterval = TimeSpan.FromMilliseconds(500));
+builder.Services.AddOutboxDispatcher(o =>
+{
+    o.PollingInterval = TimeSpan.FromMilliseconds(500);
+    o.MarkBatchSize = 10; // a crash resends up to ten, and billing's inbox skips them
+    builder.Configuration.GetSection("Outbox").Bind(o);
+});
 builder.Services.AddOutboxBacklogMetrics(o => o.Interval = TimeSpan.FromSeconds(5));
 builder.Services.AddHealthChecks().AddOutboxDispatcher().AddOutboxBacklog(maxAge: TimeSpan.FromMinutes(1));
 builder.Services.AddProblemDetails();
