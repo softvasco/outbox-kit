@@ -468,6 +468,8 @@ Both services export traces to the Aspire dashboard. One order is one trace ther
 
 The orders API also exports the `OutboxKit` metrics and has both health checks on `/health`, with the backlog limit at one minute. With RabbitMQ stopped, `/health` turned Unhealthy about a minute after the first failed send and went back to Healthy once the broker was up and the backlog drained.
 
+`samples/load/run.sh 300 600` puts the orders API under load with k6 and prints how long messages waited in the outbox. The results are in [docs/performance.md](docs/performance.md#the-whole-path-under-load).
+
 The tables are created at startup to keep the sample short. A real service would ship them as migrations.
 
 ## What's in it

@@ -72,3 +72,35 @@ Against a real broker the gain is smaller, because the send takes most of the ti
 The first version of this table (2026-11-13, only a primary key on the table) had two odd results on PostgreSQL: the first runs at a batch of 10 took 15 to 21 s, and a batch of 100 was as slow as one of 1. Neither shows up with the indexes in place. I never confirmed the cause, but a claim query switching plans fits both.
 
 The raw BenchmarkDotNet reports are not committed; run the command above to get them for your own machine.
+
+## The whole path under load
+
+The benchmarks above discard every message. This one doesn't: k6 posts orders to the sample API at a fixed rate, and the relay in the same process sends them to a real RabbitMQ with publisher confirms. The time that matters is how long a message waits in the outbox, from the insert to being marked sent.
+
+Each run lasts 30 seconds, after a warm-up that isn't counted. PostgreSQL 18, one API instance, 500 ordering keys, polling every 500 ms, batches of 100.
+
+| Orders a second | Marked together | Wait, median | Wait, p95 | Unsent at the end |
+|---:|---:|---:|---:|---:|
+| 300 | 1 | 473 ms | 717 ms | 57 |
+| 300 | 10 | 345 ms | 599 ms | 32 |
+| 300 | 100 | 379 ms | 666 ms | 8 |
+| 600 | 1 | 3.9 s | 7.5 s | 4,423 |
+| 600 | 10 | 363 ms | 598 ms | 3 |
+| 600 | 100 | 387 ms | 642 ms | 3 |
+| 900 | 1 | 8.3 s | 15.6 s | 14,265 |
+| 900 | 10 | 605 ms | 741 ms | 12 |
+| 900 | 100 | 421 ms | 649 ms | 4 |
+
+```bash
+Outbox__MarkBatchSize=1 ./samples/load/run.sh 300 600 900
+```
+
+It needs Docker, the .NET SDK and bash. Measured on 2026-12-31, one run of each, on the same laptop as above with everything on it, k6 included. At 900 k6 itself skipped up to 39 orders of 27,000.
+
+Marking one at a time, this relay sends 420 to 450 messages a second. Past that the queue only grows, and nothing on the API side shows it: `POST /orders` stayed at a median of about 2.5 ms in every run. Watch `outbox.messages.oldest_pending.age`, not the response time.
+
+Ten at a time was enough to keep up with 900, and a hundred added little. So the sample now marks ten. While the relay keeps up, most of the wait is the 500 ms poll.
+
+The first runs were without a warm-up, and there ten at a time fell behind at 900 when that was the first rate. A relay that has just started is slower than these numbers.
+
+I also gave the sample the pending indexes from `schema/`. On a table that starts empty they made no difference I could tell from noise: at 600 a second, marking one at a time, it sent 432 a second without them and 401 and 445 with. They are for a table with history, as in the first section.
